@@ -25,6 +25,7 @@ import masoon.domain.roundHalfUpDiv
 import masoon.domain.splitNearEqual
 import masoon.domain.PlanPolicy
 import masoon.domain.PolicyJson
+import masoon.domain.PolicyPatchEntry
 
 /**
  * Deterministic Maknoon curriculum engine (PRD §7, ENGINE_SEMANTICS, ENGINE_PARITY).
@@ -56,6 +57,34 @@ private fun sessionRank(session: String): Int = when (session) {
     else -> 3
 }
 
+/** Keep the base separate since an undated override can precede the anchor.
+ * Apply patches in the supplied fold order, indexing only the resulting segments. */
+internal class PolicyTimeline(private val base: PlanPolicy, patches: List<PolicyPatchEntry>) {
+    private val segments = buildList<Pair<LocalDate, PlanPolicy>> {
+        for (entry in patches) {
+            val date = entry.effectiveFrom
+            // The domain fold currently supplies a stable date-ordered list.
+            if (isEmpty() || date > last().first) {
+                add(date to PolicyJson.applyPatch(lastOrNull()?.second ?: base, entry.patch))
+                continue
+            }
+            val hit = binarySearchBy(date) { it.first }
+            val first = if (hit >= 0) hit else -hit - 1
+            if (hit < 0) add(first, date to (getOrNull(first - 1)?.second ?: base))
+            for (i in first until size) {
+                this[i] = this[i].first to PolicyJson.applyPatch(this[i].second, entry.patch)
+            }
+        }
+    }
+
+    fun policyAt(date: LocalDate): PlanPolicy {
+        // Unique dates make an exact hit unambiguous, even after look-ahead.
+        val hit = segments.binarySearchBy(date) { it.first }
+        val index = if (hit >= 0) hit else -hit - 2
+        return if (index < 0) base else segments[index].second
+    }
+}
+
 private class Simulation(
     /** The BASE curriculum. Every date-dependent read goes through [curOn], never through this. */
     private val curriculum: CompiledCurriculum,
@@ -85,18 +114,8 @@ private class Simulation(
     private val exceptions: Map<LocalDate, String> =
         context.calendar.orgExceptions.associate { it.date to it.clazz }
 
-    // Policy timeline (ENGINE_SEMANTICS §9): base at anchor + patches ascending by effective_from.
-    private val policyTimeline: List<Pair<LocalDate, PlanPolicy>> = buildList {
-        var current = context.policy
-        add(anchor to current)
-        for (p in fold.policyPatches) {
-            current = PolicyJson.applyPatch(current, p.patch)
-            add(p.effectiveFrom to current)
-        }
-    }
-
-    private fun policyAt(d: LocalDate): PlanPolicy =
-        policyTimeline.lastOrNull { it.first <= d }?.second ?: policyTimeline.first().second
+    private val policies = PolicyTimeline(context.policy, fold.policyPatches)
+    private fun policyAt(d: LocalDate): PlanPolicy = policies.policyAt(d)
 
     // ------------------------------------------------ curriculum per date (PC-4/PC-5, D-054) --
 

@@ -55,3 +55,11 @@ For a date on or before `today`, calculate state from actual events. For dates a
 ## 10. Ordering and task IDs
 
 Use [engine parity](ENGINE_PARITY.md) for task ordering, UUID generation, and the normalized stream. Emission slots feed task IDs and the completion log. Changes to ordering or ID inputs therefore need review alongside schedule behavior.
+
+## Replay compatibility
+
+A v1 reader preserves unexpected event versions without using their payloads. Review the fold diagnostics when loading older histories. A malformed curriculum switch contributes neither a new curriculum nor a policy change. Unknown policy keys do not erase known sibling changes. A pause uses `effective_from`, accepts legacy `from` when unambiguous, and uses the action date only when both are absent.
+
+The most recent active completion supplies the current evidence. A filled personal named-listener hearing may satisfy a verified-advancement rule. It remains distinct from an authorized teacher assessment. A counter, timer or score alone cannot establish that a listener accepted the work. An undo removes the current completion. For a multi-day submission window, supply its inclusive closing date to status derivation. A window that closes on Saturday first becomes overdue on Sunday.
+
+A generation owns its own index of policy boundaries. Fold order determines precedence even when a later action takes effect earlier. Replaying a changed history constructs a fresh index.

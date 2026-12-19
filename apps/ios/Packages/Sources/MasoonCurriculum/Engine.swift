@@ -164,6 +164,50 @@ public struct EngineCheckpoint {
 
 // MARK: - Internal simulation
 
+/// Date-indexed snapshots for this run only. Insert in fold order, so even a
+/// retroactive edit or an undated override wins at every affected boundary.
+struct PolicyTimeline {
+    private var segments: [(from: Int, policy: PlanPolicy)] = []
+    private let base: PlanPolicy
+
+    init(base: PlanPolicy, patches: [FoldedEvents.PolicyPatch]) {
+        self.base = base
+        for entry in patches {
+            let from = entry.effectiveFrom?.dayNumber ?? Int.min
+            let after = upperBound(from)
+            var first = after - 1
+            if first < 0 || segments[first].from != from {
+                let previous = first < 0 ? base : segments[first].policy
+                segments.insert((from, previous), at: after)
+                first = after
+            }
+            // Collapse boundaries made redundant by a retroactive replacement.
+            var write = first
+            for i in first..<segments.count {
+                let updated = segments[i].policy.applying(patch: entry.patch)
+                if write > first && segments[write - 1].policy == updated { continue }
+                segments[write] = (segments[i].from, updated)
+                write += 1
+            }
+            segments.removeLast(segments.count - write)
+        }
+    }
+
+    func policy(on date: LocalDate) -> PlanPolicy {
+        let after = upperBound(date.dayNumber)
+        return after == 0 ? base : segments[after - 1].policy
+    }
+
+    private func upperBound(_ day: Int) -> Int {
+        var lo = 0, hi = segments.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if segments[mid].from <= day { lo = mid + 1 } else { hi = mid }
+        }
+        return lo
+    }
+}
+
 /// Corpus-generic per-generation state machine (Batch 3 Stage 2). `Index` is
 /// resolved once at `Engine.generate`'s public boundary (today always
 /// `QuranIndex`; `PoemIndex` proves the same machine type-checks and runs for
@@ -178,6 +222,7 @@ struct EngineRun<Index: ContentIndex> {
     /// read once a plan can carry more than one curriculum active over time.
     let baseCurriculum: CompiledCurriculum
     let folded: FoldedEvents
+    private let policies: PolicyTimeline
     let order: MemorizationOrder<Index>
     let anchor: LocalDate
     let today: LocalDate
@@ -367,6 +412,7 @@ struct EngineRun<Index: ContentIndex> {
         self.index = index
         self.baseCurriculum = context.curriculumSet.base
         self.folded = EventFold.fold(context.events)
+        self.policies = PolicyTimeline(base: context.policy, patches: folded.policyTimeline)
         self.anchor = context.calendar.anchorDate
         self.today = context.today
         self.order = try MemorizationOrder(kind: context.policy.memorizationOrder, index: index)
@@ -544,11 +590,7 @@ struct EngineRun<Index: ContentIndex> {
     }
 
     func effectivePolicy(on date: LocalDate) -> PlanPolicy {
-        var policy = context.policy
-        for entry in folded.policyTimeline where entry.isEffective(on: date) {
-            policy = policy.applying(patch: entry.patch)
-        }
-        return policy
+        policies.policy(on: date)
     }
 
     // MARK: calendar helpers

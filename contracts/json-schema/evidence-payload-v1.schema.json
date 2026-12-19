@@ -7,6 +7,44 @@
     {
       "type": "object",
       "required": [
+        "kind",
+        "musammi_name",
+        "time",
+        "score",
+        "mistake_count",
+        "verified"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "named_listener_attestation"
+        },
+        "musammi_name": {
+          "type": "string",
+          "pattern": "\\S"
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "score": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "mistake_count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2147483647
+        },
+        "verified": {
+          "const": true
+        }
+      }
+    },
+    {
+      "type": "object",
+      "required": [
         "kind"
       ],
       "additionalProperties": false,

@@ -27,3 +27,5 @@ Preserve acknowledged event contents. A learner reversal or a supervisor correct
 ## 4. Client boundaries
 
 Screens call the application's data layer. The data layer owns transactions and sync coordination. The planner owns deterministic projection and keeps persistence, wall-clock resolution, and transport outside its core. See [engine semantics](ENGINE_SEMANTICS.md) and [offline and sync design](SYNC.md).
+
+When replaying a known event type with an unsupported schema version, retain it as opaque data. The application remains responsible for authenticating the actor and validating the evidence against the original task. See the [replay rules](ENGINE_SEMANTICS.md#replay-compatibility).

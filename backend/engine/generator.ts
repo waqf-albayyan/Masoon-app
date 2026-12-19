@@ -20,7 +20,7 @@ import {
   TriggerSpec,
   VariableEnv,
 } from "./dsl.ts";
-import { curriculumChangeAt, foldEvents, FoldResult, isPausedOn, policyAt } from "./fold.ts";
+import { applyPolicyPatch, curriculumChangeAt, foldEvents, FoldResult, isPausedOn } from "./fold.ts";
 import { CurriculumSet, resolveCurriculum } from "./curriculum_set.ts";
 import { ContentIndex } from "./content_index.ts";
 import {
@@ -92,7 +92,6 @@ export interface GenerationResult {
   state: PlanState;
 }
 
-const SESSION_RANK: Record<string, number> = { morning: 0, evening: 1, anytime: 2 };
 const LOOKAHEAD_DAYS = 14; // listening look-ahead bound (ENGINE_SEMANTICS §7)
 
 export function generate(ctx: PlanGenerationContext, window: GenerationWindow): GenerationResult {
@@ -142,6 +141,62 @@ interface InsertedWeek {
 // Generator
 // ---------------------------------------------------------------------------
 
+// A new index belongs to one replay. A correction or a different plan therefore
+// never inherits a cached policy. Only the segment boundaries are date-ordered:
+// fold order still decides which patch wins, including ties and dictionary clears.
+class PolicyTimeline {
+  private readonly segments: { from: EpochDay; policy: PlanPolicy }[] = [];
+
+  constructor(private readonly base: PlanPolicy, patches: FoldResult["policyTimeline"]) {
+    for (const { effectiveFrom, patch } of patches) {
+      const after = this.upperBound(effectiveFrom);
+      let first = after - 1;
+      if (first < 0 || this.segments[first].from !== effectiveFrom) {
+        const policy = first < 0 ? base : this.segments[first].policy;
+        this.segments.splice(after, 0, { from: effectiveFrom, policy });
+        first = after;
+      }
+      // Usually just the new tail. A retroactive edit also affects every
+      // already-indexed segment after its start, in the same fold position.
+      let write = first;
+      for (let i = first; i < this.segments.length; i++) {
+        const segment = this.segments[i];
+        segment.policy = applyPolicyPatch(segment.policy, patch);
+        // A backdated replacement can erase a later boundary. Compact in
+        // place so reverse-ordered edits to one field don't grow a long tail.
+        if (write > first && samePolicy(this.segments[write - 1].policy, segment.policy)) continue;
+        this.segments[write++] = segment;
+      }
+      this.segments.length = write;
+    }
+  }
+
+  // Also supports look-ahead followed by an earlier recovery or generation date.
+  at(day: EpochDay): PlanPolicy {
+    const after = this.upperBound(day);
+    return after === 0 ? this.base : this.segments[after - 1].policy;
+  }
+
+  private upperBound(day: EpochDay): number {
+    let lo = 0;
+    let hi = this.segments.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.segments[mid].from <= day) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+}
+
+// Patch application preserves untouched references. Only coalesce on a
+// shallow match, including presence (an omitted field can use a DSL default).
+function samePolicy(a: PlanPolicy, b: PlanPolicy): boolean {
+  const keys = Object.keys(a) as (keyof PlanPolicy)[];
+  return keys.length === Object.keys(b).length &&
+    keys.every((key) => Object.hasOwn(b, key) && Object.is(a[key], b[key]));
+}
+
 class Generator {
   private readonly ctx: PlanGenerationContext;
   private readonly index: ContentIndex;
@@ -149,6 +204,7 @@ class Generator {
   private readonly cur: CompiledCurriculum;
   private readonly curSet: CurriculumSet;
   private readonly fold: FoldResult;
+  private readonly policies: PolicyTimeline;
   private readonly order: MemorizationOrder;
   private readonly anchor: EpochDay;
   private readonly firstActiveDay: EpochDay;
@@ -207,6 +263,7 @@ class Generator {
     this.cur = ctx.curriculum;
     this.curSet = { base: ctx.curriculum, byKey: ctx.curricula ?? {} };
     this.fold = foldEvents(ctx.event_log);
+    this.policies = new PolicyTimeline(ctx.policy, this.fold.policyTimeline);
     this.order = buildMemorizationOrder(ctx.policy.memorization_order, this.index);
     this.anchor = parseLocalDate(ctx.calendar.anchor_date);
     this.firstActiveDay = this.anchor; // see SEMANTIC GAPS: first active day = anchor date
@@ -605,7 +662,7 @@ class Generator {
         const newRules = curE.rules.filter((r) => r.emit.type === "new_hifz");
         const cls = this.classOf(e);
         const week = this.insertedWeeks.get(this.myWeekStart(e));
-        const policyE = policyAt(this.ctx.policy, this.fold, e);
+        const policyE = this.policies.at(e);
         const envE = resolveVariables(curE, policyE);
         for (const rule of newRules) {
           if (!this.ruleMatches(rule, cls, e, envE, policyE)) continue;
@@ -724,7 +781,7 @@ class Generator {
       for (let g = a; g < b; g++) globals.push(g);
       let d = addDays(day, 1);
       const bound = addDays(day, 366);
-      while (!(this.dayAllows(d) && this.isActiveWeekday(d, policyAt(this.ctx.policy, this.fold, d)))) {
+      while (!(this.dayAllows(d) && this.isActiveWeekday(d, this.policies.at(d)))) {
         d++;
         if (d > bound) return; // no active day within a year (e.g. open-ended pause)
       }
@@ -920,7 +977,7 @@ class Generator {
     // Redistribute episode activation (latest application ≤ day replaces prior).
     while (this.pendingRecoveryApps.length > 0 && this.pendingRecoveryApps[0] <= day) {
       const appliedOn = this.pendingRecoveryApps.shift()!;
-      const pol = policyAt(this.ctx.policy, this.fold, appliedOn);
+      const pol = this.policies.at(appliedOn);
       if (pol.recovery_policy?.kind === "redistribute") {
         this.redistributeEpisode = {
           appliedOn,
@@ -936,7 +993,7 @@ class Generator {
     this.sweepAtBoundary(day);
 
     const curDay = this.curOn(day);
-    const policy = policyAt(this.ctx.policy, this.fold, day);
+    const policy = this.policies.at(day);
     this.currentTarget = this.targetSetFor(policy);
     if (this.targetCache.size > 1) this.recountTarget();
     const env = resolveVariables(curDay, policy);
@@ -1325,7 +1382,7 @@ class Generator {
     const ep = this.redistributeEpisode;
     if (
       ep && day > ep.appliedOn && ep.daysLeft > 0 &&
-      this.dayAllows(day) && this.isActiveWeekday(day, policyAt(this.ctx.policy, this.fold, day))
+      this.dayAllows(day) && this.isActiveWeekday(day, this.policies.at(day))
     ) {
       const extra = ep.extraByDay.get(day) ?? 0;
       if (newCompletedToday && ep.remainingMp !== null) {

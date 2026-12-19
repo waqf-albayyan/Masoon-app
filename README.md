@@ -14,6 +14,8 @@ deno run --no-config --no-remote --no-prompt --allow-read=backend/examples/synth
 
 The output contains five task rows followed by a final state with `status=completed`. Change the pace or study window in the example to see how the plan changes. [Example and field guide](backend/README.md)
 
+Run the [cross-platform replay checks](docs/testing.md) to compare the same histories in all three engines. See the [change log](CHANGELOG.md) for current changes.
+
 ## Explore the source
 
 | Area | Entry point |

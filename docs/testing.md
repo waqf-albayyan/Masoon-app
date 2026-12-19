@@ -22,3 +22,29 @@ gradle -p apps/android --quiet :core:curriculum:fixtureRun --args=../../backend/
 cmp "$output_dir/ts.stream" "$output_dir/swift.stream"
 cmp "$output_dir/ts.stream" "$output_dir/kotlin.stream"
 ```
+
+## Check replay behavior
+
+Run the [parity gate](../tests/planner_parity/check.py) from the repository root on macOS with Python 3.9+, Deno 2, Swift 5.10+, JDK 21 and Gradle 9.5.1. The Python scripts use only the standard library. The first Gradle run needs access to its dependency repositories.
+
+```sh
+python3 -B tests/planner_parity/test_check.py
+python3 -B tests/planner_parity/check.py
+```
+
+The first command tests the gate itself, including a deliberately wrong range shared by all three runners. The second runs each planner on the unchanged example and seven synthetic histories. It checks every byte against a [fixed expected stream](../tests/planner_parity/expected), then checks all three pairs of runners. A successful run reports 24 expected and 24 pairwise comparisons. A failed runner, missing history, missing expected output or disagreement fails the gate. The [workflow](../.github/workflows/parity.yml) runs on every pull request and push to main, including changes confined to schemas or the workflow itself.
+
+The [event histories](../tests/planner_parity/events.json) refer to the first task of the published sample. Each replay sets the local date to May 1, 2028, and leaves May 2–3 projected. Only the two verification cases require verified advancement. Each history runs in its own temporary directory.
+
+| Case | Expected behavior | Tasks | Final cursor and status |
+| --- | --- | ---: | --- |
+| original | All three days are projected from April 30. | 5 | exhausted, completed |
+| baseline | May 1 is still open. May 2 repeats lines 1–2. | 4 | 1:5 active |
+| upgrade | Ignore a curriculum upgrade with an invalid effective date. | 4 | 1:5 active |
+| patch | Ignore an unknown policy setting. | 4 | 1:5 active |
+| opaque | A version 2 event with a familiar type earns no credit. | 4 | 1:5 active |
+| attested | A valid named listener attestation advances the personal plan. | 5 | exhausted, completed |
+| replaced | The last live completion is a self-check. Earlier verification no longer counts. | 4 | 1:5 active |
+| paused | The pause takes effect on May 3. Keep the first two evenings. | 2 | 1:3 paused |
+
+Review expected rows independently using the [stream and task ID rules](architecture/ENGINE_PARITY.md). A two-line portion weighs 0.2 pages, so the sample rates give five minutes for new work and two for review. Review covers the previous day's completed portion. May 1 incurs no debt while open. The completed checkpoint includes projected work and does not certify actual completion. Never regenerate expectations from a planner's output.

@@ -1,3 +1,21 @@
+public enum VerificationSource: String, Sendable {
+    case teacher = "teacher_verification"
+    case legacy = "legacy_verified"
+    case namedListener = "named_listener_attestation"
+}
+
+public struct ReplayDiagnostic: Equatable, Sendable {
+    public enum Code: String, Sendable {
+        case unsupportedVersion = "unsupported_version"
+        case malformedSwitch = "malformed_switch"
+        case malformedPolicy = "malformed_policy"
+        case malformedPause = "malformed_pause"
+        case unknownPatchKey = "unknown_patch_key"
+    }
+    public let eventId: String
+    public let code: Code
+}
+
 /// Deterministic event fold (ENGINE_SEMANTICS §9, DOMAIN_MODEL I-3).
 ///
 /// Fold order: all acked events by `server_seq`, then local-unacked events by
@@ -5,6 +23,7 @@
 /// available for history/status derivation.
 
 public struct FoldedEvents: Equatable, Sendable {
+    public var diagnostics: [ReplayDiagnostic] = []
     /// task_uid -> completion info for non-superseded, non-uncompleted completions.
     public var completions: [String: TaskCompletion] = [:]
     /// task_uids excused by teacher/supervisor.
@@ -33,15 +52,22 @@ public struct FoldedEvents: Equatable, Sendable {
 
     public struct TaskCompletion: Equatable, Sendable {
         public let eventId: String
-        public let teacherVerified: Bool
+        public let verificationSource: VerificationSource?
+        public var verifiedForAdvancement: Bool { verificationSource != nil }
+        public var staffVerified: Bool { verificationSource == .teacher || verificationSource == .legacy }
+        /// Compatibility for existing curriculum gates. Use staffVerified for assessment status.
+        public var teacherVerified: Bool { verifiedForAdvancement }
         /// D-032: the task instance's plan-LocalDate from `payload.date`,
         /// falling back to the local-date part of `occurred_at_local` (which is
         /// when the actor acted and may differ under D-021 backdating).
         /// Ledgers key on this, never on receipt time.
         public let date: LocalDate?
         public init(eventId: String, teacherVerified: Bool, date: LocalDate?) {
+            self.init(eventId: eventId, verificationSource: teacherVerified ? .teacher : nil, date: date)
+        }
+        public init(eventId: String, verificationSource: VerificationSource?, date: LocalDate?) {
             self.eventId = eventId
-            self.teacherVerified = teacherVerified
+            self.verificationSource = verificationSource
             self.date = date
         }
     }
@@ -107,12 +133,40 @@ public struct FoldedEvents: Equatable, Sendable {
 }
 
 public enum EventFold {
+    private static let patchKeys: Set<String> = [
+        "new_amount", "target_range", "memorization_order", "active_weekdays", "listening_days",
+        "listening_count", "takrar_count", "takrar_spacing_minutes", "murajaah_daily_ceiling",
+        "recovery_policy", "cycle_week_mode", "sessions", "separate_session_completion",
+        "murajaah_ramp", "variable_overrides", "evidence_policy",
+    ]
+
+    private static func verificationSource(_ payload: JSONValue) -> VerificationSource? {
+        if let evidence = payload["evidence"] {
+            switch evidence["kind"]?.stringValue {
+            case TasmeeAttestation.evidenceKind:
+                return TasmeeAttestation.isVerifiedEvidence(evidence) ? .namedListener : nil
+            case "teacher_verification": return .teacher
+            default: break
+            }
+        }
+        return payload["verified"]?.boolValue == true ? .legacy : nil
+    }
+
+    private static func date(_ value: JSONValue?) -> LocalDate? {
+        guard let text = value?.stringValue, let day = LocalDate(iso: text), day.isoString == text else { return nil }
+        return day
+    }
+
     /// Total fold order (I-3): acked by server_seq, then unacked by (device_id, client_seq).
     public static func foldOrder(_ events: [PlanEvent]) -> [PlanEvent] {
-        let acked = events.filter { $0.serverSeq != nil }.sorted { $0.serverSeq! < $1.serverSeq! }
+        let acked = events.filter { $0.serverSeq != nil }.sorted {
+            if $0.serverSeq != $1.serverSeq { return $0.serverSeq! < $1.serverSeq! }
+            return $0.eventId < $1.eventId
+        }
         let unacked = events.filter { $0.serverSeq == nil }.sorted {
             if $0.deviceId != $1.deviceId { return $0.deviceId < $1.deviceId }
-            return $0.clientSeq < $1.clientSeq
+            if $0.clientSeq != $1.clientSeq { return $0.clientSeq < $1.clientSeq }
+            return $0.eventId < $1.eventId
         }
         return acked + unacked
     }
@@ -122,6 +176,20 @@ public enum EventFold {
         var openPauseFrom: LocalDate? = nil
 
         for event in foldOrder(events) {
+            func diagnose(_ code: ReplayDiagnostic.Code) {
+                state.diagnostics.append(ReplayDiagnostic(eventId: event.eventId, code: code))
+            }
+            func appendPatch(_ patch: JSONValue, from: LocalDate?, isOverride: Bool) {
+                if patch.objectValue?.keys.contains(where: { !patchKeys.contains($0) }) == true {
+                    diagnose(.unknownPatchKey)
+                }
+                state.policyTimeline.append(FoldedEvents.PolicyPatch(
+                    effectiveFrom: from, patch: patch, isOverride: isOverride))
+            }
+            guard event.schemaVersion == 1 else {
+                diagnose(.unsupportedVersion)
+                continue
+            }
             // Superseded events fold as no-ops for state (DOMAIN_MODEL I-2).
             if event.supersededBy != nil { continue }
 
@@ -133,18 +201,8 @@ public enum EventFold {
             switch event.type {
             case PlanEventType.taskCompleted:
                 guard let uid = event.payload["task_uid"]?.stringValue else { continue }
-                // E-4b (D-046): a completion counts as VERIFIED when the evidence
-                // is a teacher verification OR the payload carries an explicit
-                // `verified: true` (a teacher accepting other evidence kinds —
-                // e.g. marking a counter-evidenced sabaq maqbūl). Aligned with the
-                // TS and Kotlin folds; Swift previously honored only the former.
-                let verified = event.payload["evidence"]?["kind"]?.stringValue == "teacher_verification"
-                    || event.payload["verified"]?.boolValue == true
-                    // A named listener's attestation records verification
-                    // separately from teacher verification.
-                    || event.payload["evidence"]?["verified"]?.boolValue == true
                 state.completions[uid] = FoldedEvents.TaskCompletion(
-                    eventId: event.eventId, teacherVerified: verified, date: taskDate)
+                    eventId: event.eventId, verificationSource: verificationSource(event.payload), date: taskDate)
 
             case PlanEventType.taskUncompleted:
                 guard let uid = event.payload["task_uid"]?.stringValue else { continue }
@@ -155,41 +213,47 @@ public enum EventFold {
                 state.excused.insert(uid)
 
             case PlanEventType.planPolicyChanged, PlanEventType.overrideApplied:
-                guard let patch = event.payload["patch"] else { continue }
-                let from = event.payload["effective_from"]?.stringValue.flatMap(LocalDate.init(iso:))
                 let isOverride = event.type == PlanEventType.overrideApplied
-                if from == nil && !isOverride { continue }  // policy_changed requires effective_from
-                // D-032(5): override.applied without effective_from is
-                // effective from the beginning of the plan.
-                state.policyTimeline.append(FoldedEvents.PolicyPatch(
-                    effectiveFrom: from, patch: patch, isOverride: isOverride))
+                let explicit = event.payload["effective_from"]
+                let from = date(explicit)
+                guard let patch = event.payload["patch"], patch.objectValue != nil,
+                      from != nil || (isOverride && explicit == nil)
+                else {
+                    diagnose(.malformedPolicy)
+                    continue
+                }
+                appendPatch(patch, from: from, isOverride: isOverride)
 
             case PlanEventType.planCurriculumUpgraded:
-                // D-054: missing `slug` or an unparseable `effective_from` is a
-                // deterministic no-op (I-4 house style — same pattern as
-                // `plan.policy_changed` without `effective_from` above): skip
-                // the whole event, including any bundled `policy_patch`, and
-                // leave both timelines exactly as they were.
-                guard let slug = event.payload["slug"]?.stringValue,
-                      let from = event.payload["effective_from"]?.stringValue.flatMap(LocalDate.init(iso:))
-                else { continue }
-                let version = event.payload["version"]?.stringValue ?? ""
-                state.curriculumTimeline.append(FoldedEvents.CurriculumChange(
-                    effectiveFrom: from, slug: slug, version: version))
-                // A bundled `policy_patch` rides the SAME effective_from date
-                // into the existing policy timeline (not a supervisor
-                // override — `isOverride: false`), reusing the identical
-                // append the plan.policy_changed/override.applied case uses.
-                if let patch = event.payload["policy_patch"] {
-                    state.policyTimeline.append(FoldedEvents.PolicyPatch(
-                        effectiveFrom: from, patch: patch, isOverride: false))
+                // Validate the complete switch before changing either timeline.
+                let version = event.payload["version"]
+                let patch = event.payload["policy_patch"]
+                guard let slug = event.payload["slug"]?.stringValue, slug.contains(where: { !$0.isWhitespace }),
+                      let from = date(event.payload["effective_from"]),
+                      version == nil || version?.stringValue != nil,
+                      patch == nil || patch?.objectValue != nil
+                else {
+                    diagnose(.malformedSwitch)
+                    continue
                 }
+                state.curriculumTimeline.append(FoldedEvents.CurriculumChange(
+                    effectiveFrom: from, slug: slug, version: version?.stringValue ?? ""))
+                if let patch { appendPatch(patch, from: from, isOverride: false) }
 
             case PlanEventType.planPaused:
-                if openPauseFrom == nil {
-                    openPauseFrom = event.payload["effective_from"]?.stringValue.flatMap(LocalDate.init(iso:))
-                        ?? event.occurredOnLocalDate
+                let explicit = event.payload["effective_from"]
+                let legacy = event.payload["from"]
+                let from: LocalDate?
+                if let value = explicit ?? legacy {
+                    from = date(value)
+                } else {
+                    from = event.occurredOnLocalDate
                 }
+                guard let from, explicit == nil || legacy == nil || explicit == legacy else {
+                    diagnose(.malformedPause)
+                    continue
+                }
+                if openPauseFrom == nil { openPauseFrom = from }
 
             case PlanEventType.planResumed:
                 if let from = openPauseFrom {
@@ -249,7 +313,7 @@ public enum TaskStatusDerivation {
         window: (opensOn: LocalDate, closesOn: LocalDate)? = nil
     ) -> TaskStatus {
         if let completion = folded.completions[taskUid] {
-            return completion.teacherVerified ? .verified : .completed
+            return completion.staffVerified ? .verified : .completed
         }
         if folded.excused.contains(taskUid) { return .excused }
         let deadline = window?.closesOn ?? date

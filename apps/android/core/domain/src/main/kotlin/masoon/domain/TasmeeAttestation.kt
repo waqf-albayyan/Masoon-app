@@ -3,7 +3,6 @@ package masoon.domain
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
@@ -74,15 +73,22 @@ data class TasmeeAttestation(
             val obj = evidence as? JsonObject ?: return null
             val kind = (obj["kind"] as? JsonPrimitive)?.contentOrNull
             if (kind != EVIDENCE_KIND) return null
-            val name = (obj["musammi_name"] as? JsonPrimitive)?.contentOrNull ?: return null
-            val time = (obj["time"] as? JsonPrimitive)?.contentOrNull ?: return null
-            val score = (obj["score"] as? JsonPrimitive)?.intOrNull ?: return null
-            val mistakeCount = (obj["mistake_count"] as? JsonPrimitive)?.intOrNull ?: return null
+            fun field(key: String) = obj[key] as? JsonPrimitive
+            val name = field("musammi_name")?.takeIf { it.isString }?.content ?: return null
+            val time = field("time")?.takeIf { it.isString }?.content ?: return null
+            val score = field("score")?.takeUnless { it.isString }?.intOrNull ?: return null
+            val mistakeCount = field("mistake_count")?.takeUnless { it.isString }?.intOrNull ?: return null
             return TasmeeAttestation(name, time, score, mistakeCount)
         }
 
-        /** Whether an `evidence` blob carries the human-accepted signal [PolicyJson.parseEvent] reads. */
-        fun isVerifiedEvidence(evidence: JsonElement): Boolean =
-            (evidence as? JsonObject)?.get("verified")?.let { (it as? JsonPrimitive)?.booleanOrNull } == true
+        private val clock = Regex("""(?:[01][0-9]|2[0-3]):[0-5][0-9]""")
+
+        /** A score is reported data. Only explicit acceptance of a filled hearing qualifies. */
+        fun isVerifiedEvidence(evidence: JsonElement): Boolean {
+            if ((evidence as? JsonObject)?.get("verified") != JsonPrimitive(true)) return false
+            val hearing = parse(evidence) ?: return false
+            return hearing.isFilled && clock.matches(hearing.time) &&
+                hearing.score in 0..100 && hearing.mistakeCount >= 0
+        }
     }
 }

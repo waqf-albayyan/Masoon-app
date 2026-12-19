@@ -202,6 +202,9 @@ export type PlanEventType =
   | "starting_state.declared"
   | "starting_state.amended";
 
+/** Provenance is separate from the curriculum advancement gate. */
+export type VerificationSource = "teacher_verification" | "legacy_verified" | "named_listener_attestation";
+
 export interface TaskCompletedPayload {
   task_uid: string;
   evidence?: { kind: string; [k: string]: unknown };
@@ -237,6 +240,7 @@ export interface CurriculumUpgradedPayload {
 }
 
 export interface PausePayload {
+  from?: string; // legacy alias, only when unambiguous
   effective_from?: string; // LocalDate; falls back to occurred_at_local's date
 }
 
