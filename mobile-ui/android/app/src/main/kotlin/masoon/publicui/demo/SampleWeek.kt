@@ -1,6 +1,7 @@
 package masoon.publicui.demo
 
 import masoon.publicui.planner.PlannerDayState
+import masoon.publicui.planner.PlannerSessionDescriptor
 import masoon.publicui.planner.PlannerTask
 import masoon.publicui.planner.PlannerWeeklyDay
 import masoon.publicui.planner.PlannerWeeklyState
@@ -10,7 +11,10 @@ import java.time.temporal.TemporalAdjusters
 
 private val sampleToday = LocalDate.of(2026, 4, 15)
 private val sampleWeekStart = sampleToday.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
-private val sampleSessions = listOf("morning", "evening")
+private val sampleSessions = listOf("morning", "afternoon", "evening")
+private val sampleDescriptors = mapOf(
+    "afternoon" to PlannerSessionDescriptor("جلسة المراجعة بعد الظهر", "Afternoon review session"),
+)
 
 internal fun sampleWeek(weekOffset: Int, arabic: Boolean): PlannerWeeklyState {
     val start = sampleWeekStart.plusWeeks(weekOffset.toLong())
@@ -23,10 +27,14 @@ internal fun sampleWeek(weekOffset: Int, arabic: Boolean): PlannerWeeklyState {
                 "morning" to listOf(PlannerTask("warmup"), PlannerTask("new_hifz", unitOne)),
                 "evening" to listOf(PlannerTask("murajaah", unitOne)),
             )
-            2L -> mapOf(
-                "morning" to listOf(PlannerTask("cycle_consolidation", unitOne)),
-                "evening" to listOf(PlannerTask("listening", unitOne)),
-            )
+            2L -> buildMap {
+                put("morning", listOf(PlannerTask("cycle_consolidation", unitOne)))
+                if (date == sampleToday) {
+                    put("afternoon", listOf(PlannerTask("murajaah", unitOne)))
+                    put("unlisted", listOf(PlannerTask("warmup")))
+                }
+                put("evening", listOf(PlannerTask("listening", unitOne)))
+            }
             3L, 4L -> mapOf("morning" to listOf(PlannerTask("new_hifz", unitTwo)))
             else -> emptyMap()
         }
@@ -45,5 +53,7 @@ internal fun sampleWeek(weekOffset: Int, arabic: Boolean): PlannerWeeklyState {
             tasksBySession = tasksBySession,
         )
     }
-    return PlannerWeeklyState(weekOffset, start, sampleSessions, days)
+    // Navigate away from the opening week to compare the two-session layout.
+    val sessions = if (weekOffset == 0) sampleSessions else listOf("morning", "evening")
+    return PlannerWeeklyState(weekOffset, start, sessions, days, sampleDescriptors)
 }

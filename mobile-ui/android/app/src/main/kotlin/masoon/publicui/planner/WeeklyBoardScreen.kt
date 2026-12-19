@@ -3,9 +3,11 @@ package masoon.publicui.planner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -28,9 +30,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import masoon.publicui.designsystem.Chip
@@ -59,7 +64,9 @@ fun WeeklyBoardScreen(
         verticalArrangement = Arrangement.spacedBy(MasoonSpacing.lg),
     ) {
         WeeklyHeader(state.weekOffset, state.weekStart, locale, callbacks)
-        state.days.forEach { day -> WeeklyDayCard(day, state.sessionIds, locale) }
+        state.days.forEach { day ->
+            WeeklyDayCard(day, day.sessionGroups(state.sessionIds, state.sessionDescriptors, locale), locale)
+        }
     }
 }
 
@@ -93,9 +100,9 @@ private fun WeeklyHeader(
                     style = MasoonTypeStyle.Caption.toTextStyle(color = MasoonColors.primary),
                     modifier =
                         Modifier
+                            .clickable(role = Role.Button, onClick = callbacks.onJumpToCurrentWeek)
                             .defaultMinSize(minHeight = MasoonMetrics.minTarget)
-                            .wrapContentHeight(Alignment.CenterVertically)
-                            .clickable(role = Role.Button, onClick = callbacks.onJumpToCurrentWeek),
+                            .wrapContentHeight(Alignment.CenterVertically),
                 )
             }
         }
@@ -120,37 +127,54 @@ private fun WeekNavButton(
 @Composable
 private fun WeeklyDayCard(
     day: PlannerWeeklyDay,
-    sessionIds: List<String>,
+    groups: List<SessionGroup>,
     locale: Locale,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().masoonCard().padding(MasoonSpacing.lg),
         verticalArrangement = Arrangement.spacedBy(MasoonSpacing.sm),
     ) {
+        val status = day.dayState.label
         Text(
             PlannerDateFormatting.dayTitle(day.date, locale),
             style = MasoonTypeStyle.Headline.toTextStyle(),
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier.semantics {
+                heading()
+                stateDescription = status
+            },
         )
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(MasoonSpacing.sm),
             verticalArrangement = Arrangement.spacedBy(MasoonSpacing.xs),
             itemVerticalAlignment = Alignment.CenterVertically,
         ) {
-            Chip(day.dayState.label, tint = day.dayState.tint, icon = day.dayState.icon)
+            // The day heading already announces this status.
+            Box(Modifier.clearAndSetSemantics {}) {
+                Chip(status, tint = day.dayState.tint, icon = day.dayState.icon)
+            }
             if (day.isToday) Chip(L("اليوم", "Today"), tint = MasoonColors.primary)
             if (day.hasConsolidation) Chip(L("تثبيت", "Consolidation"), tint = MasoonColors.primary)
         }
 
-        if (day.tasksBySession.isEmpty()) {
+        if (groups.isEmpty()) {
             Text(
-                L("يوم راحة — لا مهام", "Rest day — no tasks"),
+                if (day.dayState == PlannerDayState.REST) {
+                    L("يوم راحة — لا مهام", "Rest day — no tasks")
+                } else {
+                    L("لا مهام", "No tasks")
+                },
                 style = MasoonTypeStyle.Footnote.toTextStyle(color = MasoonColors.textSecondary),
             )
         } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(MasoonSpacing.md)) {
-                sessionIds.forEach { session ->
-                    SessionColumn(session, day.tasksBySession[session].orEmpty(), Modifier.weight(1f))
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                if (stackSessions(groups.size, maxWidth.value, LocalDensity.current.fontScale)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(MasoonSpacing.md)) {
+                        groups.forEach { SessionColumn(it, Modifier.fillMaxWidth()) }
+                    }
+                } else {
+                    Row(horizontalArrangement = Arrangement.spacedBy(MasoonSpacing.md)) {
+                        groups.forEach { SessionColumn(it, Modifier.weight(1f)) }
+                    }
                 }
             }
         }
@@ -159,8 +183,7 @@ private fun WeeklyDayCard(
 
 @Composable
 private fun SessionColumn(
-    sessionId: String,
-    tasks: List<PlannerTask>,
+    group: SessionGroup,
     modifier: Modifier,
 ) {
     Column(
@@ -171,18 +194,25 @@ private fun SessionColumn(
                 .padding(MasoonSpacing.sm),
         verticalArrangement = Arrangement.spacedBy(MasoonSpacing.xs),
     ) {
-        Text(sessionTitle(sessionId), style = MasoonTypeStyle.Caption.toTextStyle(color = MasoonColors.textSecondary))
-        if (tasks.isEmpty()) {
-            Text("—", style = MasoonTypeStyle.Footnote.toTextStyle(color = MasoonColors.textSecondary))
+        Text(
+            group.title,
+            style = MasoonTypeStyle.Caption.toTextStyle(color = MasoonColors.textSecondary),
+            modifier = Modifier.semantics { heading() },
+        )
+        if (group.tasks.isEmpty()) {
+            Text(
+                L("لا مهام", "No tasks"),
+                style = MasoonTypeStyle.Footnote.toTextStyle(color = MasoonColors.textSecondary),
+            )
         } else {
-            tasks.forEach { task -> SessionTaskRow(task) }
+            group.tasks.forEach { task -> SessionTaskRow(task) }
         }
     }
 }
 
 @Composable
 private fun SessionTaskRow(task: PlannerTask) {
-    Row(verticalAlignment = Alignment.Top) {
+    Row(modifier = Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.Top) {
         Icon(
             imageVector = PlannerTaskTypes.icon(task.type),
             contentDescription = null,
@@ -201,11 +231,3 @@ private fun SessionTaskRow(task: PlannerTask) {
         }
     }
 }
-
-@Composable
-private fun sessionTitle(sessionId: String): String =
-    when (sessionId) {
-        "morning" -> L("الصباح", "Morning")
-        "evening" -> L("المساء", "Evening")
-        else -> sessionId
-    }
