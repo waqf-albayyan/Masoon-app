@@ -18,11 +18,14 @@ import {
   TaskCompletedPayload,
   TaskRefPayload,
   TaskStatus,
+  VerificationSource,
 } from "./types.ts";
 
 export interface CompletionRecord {
   completed: boolean;
+  /** Advancement gate only. Check verificationSource for staff evidence. */
   verified: boolean;
+  verificationSource?: VerificationSource;
   excused: boolean;
   started: boolean;
   /** true if a superseded completion exists but no live one (status derivation). */
@@ -52,7 +55,13 @@ export interface CurriculumChange {
   version: string;
 }
 
+export interface ReplayDiagnostic {
+  eventId: string;
+  code: "unsupported_version" | "malformed_switch" | "malformed_policy" | "malformed_pause" | "unknown_patch_key";
+}
+
 export interface FoldResult {
+  diagnostics: ReplayDiagnostic[];
   /** per task_uid derived completion facts. */
   completions: Map<string, CompletionRecord>;
   /** policy patches in fold order (apply cumulatively; day D uses entries with effectiveFrom ≤ D). */
@@ -91,7 +100,40 @@ function eventEffectiveDate(e: PlanEvent, explicit?: string): EpochDay {
   return localDateOfTimestamp(e.occurred_at_local);
 }
 
+function verificationSource(p: TaskCompletedPayload): VerificationSource | undefined {
+  const evidence = p.evidence;
+  if (evidence?.kind === "named_listener_attestation") {
+    const { musammi_name, time, score, mistake_count } = evidence;
+    // A zero score is valid. Never infer acceptance from the score.
+    if (
+      evidence.verified === true && typeof musammi_name === "string" && musammi_name.trim() &&
+      typeof time === "string" && /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(time) &&
+      typeof score === "number" && Number.isInteger(score) && score >= 0 && score <= 100 &&
+      typeof mistake_count === "number" && Number.isInteger(mistake_count) &&
+      mistake_count >= 0 && mistake_count <= 2147483647
+    ) return evidence.kind;
+    return undefined;
+  }
+  if (evidence?.kind === "teacher_verification") return evidence.kind;
+  return p.verified === true ? "legacy_verified" : undefined;
+}
+
+function dateOrUndefined(value: unknown): EpochDay | undefined {
+  if (typeof value !== "string") return undefined;
+  try {
+    return parseLocalDate(value);
+  } catch (error) {
+    if (error instanceof EngineError) return undefined;
+    throw error;
+  }
+}
+
+function isPatch(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function foldEvents(events: readonly PlanEvent[]): FoldResult {
+  const diagnostics: ReplayDiagnostic[] = [];
   const completions = new Map<string, CompletionRecord>();
   const policyTimeline: PolicyTimelineEntry[] = [];
   const curriculumTimeline: CurriculumChange[] = [];
@@ -107,7 +149,18 @@ export function foldEvents(events: readonly PlanEvent[]): FoldResult {
     return r;
   };
 
+  function appendPatch(eventId: string, effectiveFrom: EpochDay, patch: Record<string, unknown>) {
+    if (Object.keys(patch).some((k) => !MERGE_DICT_KEYS.has(k) && !REPLACE_KEYS.has(k) && k !== "murajaah_ramp")) {
+      diagnostics.push({ eventId, code: "unknown_patch_key" });
+    }
+    policyTimeline.push({ effectiveFrom, patch });
+  }
+
   for (const e of orderEvents(events)) {
+    if (e.schema_version !== undefined && e.schema_version !== 1) {
+      diagnostics.push({ eventId: e.event_id, code: "unsupported_version" });
+      continue;
+    }
     const superseded = e.superseded_by != null;
     switch (e.type) {
       case "task.started": {
@@ -124,7 +177,8 @@ export function foldEvents(events: readonly PlanEvent[]): FoldResult {
         } else {
           r.completed = true;
           r.supersededCompletion = false;
-          if (p.verified === true || p.evidence?.kind === "teacher_verification") r.verified = true;
+          r.verificationSource = verificationSource(p);
+          r.verified = r.verificationSource !== undefined;
         }
         break;
       }
@@ -134,6 +188,7 @@ export function foldEvents(events: readonly PlanEvent[]): FoldResult {
           const r = rec(p.task_uid);
           r.completed = false;
           r.verified = false;
+          delete r.verificationSource;
         }
         break;
       }
@@ -142,51 +197,58 @@ export function foldEvents(events: readonly PlanEvent[]): FoldResult {
         if (!superseded && p?.task_uid) rec(p.task_uid).excused = true;
         break;
       }
-      case "plan.policy_changed": {
-        if (superseded) break;
-        const p = e.payload as unknown as PolicyChangePayload;
-        // §11.20: policy_changed without effective_from (or patch) is
-        // malformed and ignored as a deterministic no-op.
-        if (!p?.patch || !p.effective_from) break;
-        policyTimeline.push({ effectiveFrom: parseLocalDate(p.effective_from), patch: p.patch });
-        break;
-      }
+      case "plan.policy_changed":
       case "override.applied": {
         if (superseded) break;
         const p = e.payload as unknown as PolicyChangePayload;
-        if (!p?.patch) break;
-        // D-032.5 / §11.20: an override without effective_from applies from
-        // the beginning of the plan (supervisor authority never narrowed).
-        const from = p.effective_from ? parseLocalDate(p.effective_from) : Number.NEGATIVE_INFINITY;
-        policyTimeline.push({ effectiveFrom: from, patch: p.patch });
+        // D-032.5: only an absent override date means the beginning of the plan.
+        const from = e.type === "override.applied" && p?.effective_from === undefined
+          ? Number.NEGATIVE_INFINITY
+          : dateOrUndefined(p?.effective_from);
+        if (!isPatch(p?.patch) || from === undefined) {
+          diagnostics.push({ eventId: e.event_id, code: "malformed_policy" });
+          break;
+        }
+        appendPatch(e.event_id, from, p.patch);
         break;
       }
       case "plan.curriculum_upgraded": {
         if (superseded) break;
         const p = e.payload as unknown as CurriculumUpgradedPayload;
-        // D-054 (I-4 house style, same as plan.policy_changed above): a missing
-        // `slug` or `effective_from` makes the WHOLE event a deterministic
-        // no-op — including any bundled `policy_patch`.
-        if (!p?.slug || !p.effective_from) break;
-        const from = parseLocalDate(p.effective_from);
+        const from = dateOrUndefined(p?.effective_from);
+        // Validate the whole envelope before either timeline changes.
+        if (
+          from === undefined || typeof p?.slug !== "string" || !p.slug.trim() ||
+          (p.version !== undefined && typeof p.version !== "string") ||
+          (p.policy_patch !== undefined && !isPatch(p.policy_patch))
+        ) {
+          diagnostics.push({ eventId: e.event_id, code: "malformed_switch" });
+          break;
+        }
         curriculumTimeline.push({ effectiveFrom: from, slug: p.slug, version: p.version ?? "" });
-        // A bundled `policy_patch` rides the SAME effective_from into the
-        // policy timeline (not a supervisor override).
-        if (p.policy_patch) policyTimeline.push({ effectiveFrom: from, patch: p.policy_patch });
+        if (p.policy_patch) appendPatch(e.event_id, from, p.policy_patch);
         break;
       }
       case "plan.paused": {
         if (superseded) break;
         const p = (e.payload ?? {}) as PausePayload;
-        pauses.push({ from: eventEffectiveDate(e, p.effective_from) });
+        const conflict = p.effective_from !== undefined && p.from !== undefined && p.effective_from !== p.from;
+        const from = p.effective_from === undefined && p.from === undefined
+          ? localDateOfTimestamp(e.occurred_at_local)
+          : dateOrUndefined(p.effective_from ?? p.from);
+        if (conflict || from === undefined) {
+          diagnostics.push({ eventId: e.event_id, code: "malformed_pause" });
+          break;
+        }
+        if (!pauses.length || pauses[pauses.length - 1].resumeAnchor !== undefined) pauses.push({ from });
         break;
       }
       case "plan.resumed": {
         if (superseded) break;
         const p = e.payload as unknown as ResumePayload;
         if (!p?.anchor) throw new EngineError(`plan.resumed event ${e.event_id} missing anchor`);
-        const open = pauses.find((x) => x.resumeAnchor === undefined);
-        if (open) open.resumeAnchor = parseLocalDate(p.anchor);
+        const open = pauses[pauses.length - 1];
+        if (open && open.resumeAnchor === undefined) open.resumeAnchor = parseLocalDate(p.anchor);
         break;
       }
       case "plan.recovery_applied": {
@@ -201,7 +263,7 @@ export function foldEvents(events: readonly PlanEvent[]): FoldResult {
     }
   }
 
-  return { completions, policyTimeline, curriculumTimeline, pauses, recoveryApplications };
+  return { diagnostics, completions, policyTimeline, curriculumTimeline, pauses, recoveryApplications };
 }
 
 export function isPausedOn(fold: FoldResult, day: EpochDay): boolean {
@@ -226,10 +288,7 @@ export function isPausedOn(fold: FoldResult, day: EpochDay): boolean {
  *  - Every other whitelisted key REPLACES the field wholesale.
  *  - An ABSENT key always means "don't touch" (only a present `null` clears).
  *
- * An unrecognized key is ignored, matching Swift (`PlanPolicy.applying(patch:)`
- * has no `else` branch). Kotlin throws on one; no fixture exercises either, and
- * this engine is the server's write-time authority, where silently ignoring an
- * unknown key is strictly safer than rejecting a whole plan. See the report.
+ * Unrecognized keys remain in the timeline for replay by newer readers.
  */
 const MERGE_DICT_KEYS = new Set(["variable_overrides", "evidence_policy"]);
 const REPLACE_KEYS = new Set([
@@ -298,22 +357,25 @@ export function curriculumChangeAt(fold: FoldResult, day: EpochDay): CurriculumC
 /**
  * Derived task status (PRD §7.4 / DOMAIN_MODEL invariants). Never stored:
  * completed ⟺ non-superseded task.completed exists; verified adds teacher
- * verification; missed ⟺ date < today ∧ no completion ∧ not excused/superseded.
+ * verification; missed ⟺ deadline < today ∧ no completion ∧ not excused/superseded.
  */
 export function deriveTaskStatus(
   fold: FoldResult,
   taskUid: string,
   taskDate: EpochDay,
   today: EpochDay,
+  deadline: EpochDay = taskDate,
 ): TaskStatus {
   const r = fold.completions.get(taskUid);
   if (r) {
-    if (r.completed) return r.verified ? "verified" : "completed";
+    if (r.completed) {
+      return r.verified && r.verificationSource !== "named_listener_attestation" ? "verified" : "completed";
+    }
     if (r.excused) return "excused";
     if (r.supersededCompletion) return "superseded";
-    if (taskDate < today) return "missed";
+    if (deadline < today) return "missed";
     if (r.started) return "in_progress";
     return "pending";
   }
-  return taskDate < today ? "missed" : "pending";
+  return deadline < today ? "missed" : "pending";
 }

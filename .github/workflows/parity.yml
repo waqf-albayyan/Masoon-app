@@ -1,0 +1,41 @@
+name: Planner parity
+
+# Include workflow-only and contract-only changes, even on pull requests.
+"on":
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  replay:
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check the comparison gate
+        run: python3 -B tests/planner_parity/test_check.py
+      - uses: denoland/setup-deno@v2
+        with:
+          deno-version: v2.x
+      - name: Verify the original plan and synthetic poem
+        run: deno test --no-config --no-remote --allow-read=backend/examples/synthetic-plan backend/examples/synthetic-plan/fixture_test.ts
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.5.1'
+          cache-disabled: true
+      - name: Compare all three planners with the expected streams and each other
+        run: python3 -B tests/planner_parity/check.py
+      - name: Verify planner rules and policy indexing
+        run: |
+          deno test --no-config --no-remote backend/engine/replay_compatibility_test.ts backend/engine/generator_policy_test.ts
+          swift test --package-path apps/ios/Packages --filter 'ReplayCompatibilityTests|PolicyTimelineTests|FoldTests|TasmeeAttestationTests'
+          gradle -p apps/android :core:domain:test --tests '*ReplayCompatibilityTest' --tests '*FoldTest' :core:curriculum:test --tests '*PolicyTimelineTest'

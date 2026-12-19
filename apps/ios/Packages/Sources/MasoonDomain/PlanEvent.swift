@@ -46,6 +46,8 @@ public struct PlanEvent: Sendable, Equatable {
     /// event is retained but folds as a state no-op (DOMAIN_MODEL I-2).
     public let supersededBy: String?
     public let payload: JSONValue
+    /// The full input, including unknown envelope fields, for relaying unsupported versions.
+    public private(set) var opaqueEvent: JSONValue? = nil
 
     public init(
         eventId: String,
@@ -86,11 +88,12 @@ public struct PlanEvent: Sendable, Equatable {
             deviceId: deviceId,
             clientSeq: Int64(clientSeq),
             occurredAtLocal: occurredAt,
-            schemaVersion: obj["schema_version"]?.intValue ?? 1,
+            schemaVersion: obj["schema_version"].map { $0.intValue ?? 0 } ?? 1,
             actorRole: obj["actor_role"]?.stringValue,
             supersededBy: obj["superseded_by"]?.stringValue,
             payload: obj["payload"] ?? .object([:])
         )
+        if schemaVersion != 1 { opaqueEvent = json }
     }
 
     /// The plan-timezone local date this event occurred on.

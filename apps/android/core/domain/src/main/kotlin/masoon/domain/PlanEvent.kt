@@ -25,21 +25,31 @@ data class PlanEvent(
     fun localDate(): LocalDate = LocalDate.parse(occurredAtLocal.substring(0, 10))
 }
 
+enum class VerificationSource(val code: String) {
+    TEACHER("teacher_verification"),
+    LEGACY("legacy_verified"),
+    NAMED_LISTENER("named_listener_attestation"),
+}
+
+enum class ReplayIssue(val code: String) {
+    UNSUPPORTED_VERSION("unsupported_version"),
+    MALFORMED_SWITCH("malformed_switch"),
+    MALFORMED_POLICY("malformed_policy"),
+    MALFORMED_PAUSE("malformed_pause"),
+    UNKNOWN_PATCH_KEY("unknown_patch_key"),
+}
+
 sealed interface EventPayload {
     // D-032: every task.* payload carries `date` — the TASK INSTANCE's plan-LocalDate (the day
     // the task belongs to), which may differ from occurred_at_local under D-021 backdating.
     // Parsers fall back to the local-date part of occurred_at_local for legacy events.
     data class TaskStarted(val taskUid: String, val date: LocalDate? = null) : EventPayload
-    /**
-     * E-4b (D-046): [verified] is true when the evidence is a teacher
-     * verification OR the payload carries an explicit `verified: true` (a teacher
-     * accepting other evidence kinds — e.g. marking a counter-evidenced sabaq
-     * maqbūl). Mirrors the TS and Swift folds exactly.
-     */
+    /** [verified] gates advancement. [verificationSource] distinguishes a hearing from staff evidence. */
     data class TaskCompleted(
         val taskUid: String,
         val date: LocalDate? = null,
         val verified: Boolean = false,
+        val verificationSource: VerificationSource? = if (verified) VerificationSource.LEGACY else null,
     ) : EventPayload
     data class TaskUncompleted(val taskUid: String, val date: LocalDate? = null, val reason: String? = null) : EventPayload
     data class TaskExcused(
@@ -84,5 +94,9 @@ sealed interface EventPayload {
     data class StartingStateDeclared(val state: LearnerStartingState) : EventPayload
 
     /** Unknown type/schema_version: preserved opaquely (I-4); folds as a no-op. */
-    data class Opaque(val type: String) : EventPayload
+    data class Opaque(
+        val type: String,
+        val rawEvent: JsonObject? = null,
+        val issue: ReplayIssue? = null,
+    ) : EventPayload
 }

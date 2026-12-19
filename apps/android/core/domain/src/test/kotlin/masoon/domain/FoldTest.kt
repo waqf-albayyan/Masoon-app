@@ -8,6 +8,16 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class FoldTest {
+    @Test
+    fun inclusiveSubmissionDeadline() {
+        val friday = LocalDate(2026, 7, 17)
+        val saturday = friday.plusDays(1)
+        val empty = foldEvents(emptyList())
+        assertEquals(TaskStatus.MISSED, deriveStatus("t", friday, saturday, empty))
+        assertEquals(TaskStatus.PENDING, deriveStatus("t", friday, saturday, empty, saturday))
+        assertEquals(TaskStatus.MISSED, deriveStatus("t", friday, saturday.plusDays(1), empty, saturday))
+    }
+
 
     private fun ev(
         id: String,
@@ -122,6 +132,7 @@ class FoldTest {
             base,
             JsonObject(
                 mapOf(
+                    "future_setting" to JsonPrimitive(true),
                     "takrar_count" to JsonPrimitive(7),
                     "new_amount" to JsonObject(mapOf("unit" to JsonPrimitive("page"), "value" to JsonPrimitive("0.5"))),
                 )

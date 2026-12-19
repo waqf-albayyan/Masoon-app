@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -139,7 +140,7 @@ object PolicyJson {
 
     /**
      * Apply a policy patch (plan.policy_changed / override.applied): field-wise replacement of
-     * the listed top-level policy keys. Deterministic, typed; unknown keys are rejected.
+     * the listed top-level policy keys. Unknown keys remain in the raw patch and have no effect.
      *
      * PC-6 null semantics: an ABSENT key still means "don't touch this field" (house style for
      * every key here), while a present JSON `null` explicitly CLEARS the field back to the
@@ -195,7 +196,7 @@ object PolicyJson {
                         "separate_session_completion must be a boolean: $value"
                     }
                 )
-                else -> throw IllegalArgumentException("unsupported policy patch key: $key")
+                else -> p
             }
         }
         return p
@@ -213,10 +214,45 @@ object PolicyJson {
         placementCursor = parsePosition(o.getValue("placement_cursor")),
     )
 
+    private fun verificationSource(payload: JsonObject): VerificationSource? {
+        val evidence = payload["evidence"] as? JsonObject
+        return when (evidence?.get("kind")) {
+            JsonPrimitive(TasmeeAttestation.EVIDENCE_KIND) -> {
+                if (evidence != null && TasmeeAttestation.isVerifiedEvidence(evidence)) {
+                    VerificationSource.NAMED_LISTENER
+                } else null
+            }
+            JsonPrimitive("teacher_verification") -> VerificationSource.TEACHER
+            else -> if (payload["verified"] == JsonPrimitive(true)) VerificationSource.LEGACY else null
+        }
+    }
+
+    private fun JsonElement?.stringValue(): String? = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
+
+    private fun date(value: String?): LocalDate? = value?.let {
+        try { LocalDate.parse(it) } catch (_: IllegalArgumentException) { null }
+    }
+
     fun parseEvent(o: JsonObject): PlanEvent {
         val type = o.getValue("type").jsonPrimitive.content
-        val payload = o["payload"]?.jsonObject ?: JsonObject(emptyMap())
         val occurred = o.getValue("occurred_at_local").jsonPrimitive.content
+        val version = o["schema_version"]?.let { value ->
+            (value as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull ?: 0
+        } ?: 1
+        fun event(payload: EventPayload) = PlanEvent(
+            eventId = o.getValue("event_id").jsonPrimitive.content,
+            type = type,
+            payload = payload,
+            serverSeq = o["server_seq"]?.jsonPrimitive?.content?.toLongOrNull(),
+            deviceId = o["device_id"]?.jsonPrimitive?.content ?: "",
+            clientSeq = o["client_seq"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
+            occurredAtLocal = occurred,
+            schemaVersion = version,
+            supersededBy = o["superseded_by"]?.jsonPrimitive?.contentOrNull,
+        )
+        // Future payloads need not even be objects. Keep the original envelope for export.
+        if (version != 1) return event(EventPayload.Opaque(type, o, ReplayIssue.UNSUPPORTED_VERSION))
+        val payload = o["payload"] as? JsonObject ?: JsonObject(emptyMap())
         fun payloadDate(key: String): LocalDate =
             payload[key]?.jsonPrimitive?.content?.let { LocalDate.parse(it) }
                 ?: LocalDate.parse(occurred.substring(0, 10))
@@ -228,27 +264,15 @@ object PolicyJson {
                 payload.getValue("task_uid").jsonPrimitive.content,
                 payloadDate("date"),
             )
-            "task.completed" -> EventPayload.TaskCompleted(
-                payload.getValue("task_uid").jsonPrimitive.content,
-                payloadDate("date"),
-                // E-4b (D-046): teacher_verification evidence OR an explicit
-                // verified:true flag ⇒ a VERIFIED pass (same rule as TS/Swift).
-                verified = payload["evidence"]?.jsonObject?.get("kind")?.jsonPrimitive?.content
-                    == "teacher_verification" ||
-                    payload["verified"]?.jsonPrimitive?.booleanOrNull == true ||
-                    // Founder ruling, 2026-07-31: a filled tasmeeʿ ijāza attestation
-                    // (TasmeeAttestation, kind "named_listener_attestation") satisfies
-                    // `advancement.require_verified` too. It is recorded as a NAMED-LISTENER
-                    // attestation, never as `teacher_verification`, so a future supervisor
-                    // console can still tell a self-recorded session apart from a
-                    // console-verified one — but the human listener did make the maqbūl/mardūd
-                    // call, which is what D-041/D-046 actually require. Ported alongside
-                    // `TasmeeAttestation` (`:feature:today`, WP-15) — ported from
-                    // `Fold.swift:151` ("Aligned with the TS and Kotlin folds; Swift previously
-                    // honored only the former" — this nested check was the one Kotlin was still
-                    // missing, because nothing on Android built the attestation form yet).
-                    payload["evidence"]?.jsonObject?.get("verified")?.jsonPrimitive?.booleanOrNull == true,
-            )
+            "task.completed" -> {
+                val source = verificationSource(payload)
+                EventPayload.TaskCompleted(
+                    payload.getValue("task_uid").jsonPrimitive.content,
+                    payloadDate("date"),
+                    verified = source != null,
+                    verificationSource = source,
+                )
+            }
             "task.uncompleted" -> EventPayload.TaskUncompleted(
                 payload.getValue("task_uid").jsonPrimitive.content,
                 payloadDate("date"),
@@ -260,61 +284,52 @@ object PolicyJson {
                 payload["by"]?.jsonPrimitive?.content,
                 payload["reason"]?.jsonPrimitive?.content,
             )
-            // §11.20: plan.policy_changed WITHOUT effective_from is malformed -> deterministic no-op
-            "plan.policy_changed" -> payload["effective_from"]?.let {
-                EventPayload.PolicyChanged(
-                    LocalDate.parse(it.jsonPrimitive.content),
-                    payload.getValue("patch").jsonObject,
-                )
-            } ?: EventPayload.Opaque("plan.policy_changed:malformed")
-            // D-054: a missing `slug` or an unparseable `effective_from` is a deterministic no-op
-            // (I-4 house style, same as plan.policy_changed above) — the whole event is skipped,
-            // including any bundled policy_patch, leaving both timelines exactly as they were.
-            "plan.curriculum_upgraded" -> {
-                val slug = payload["slug"]?.jsonPrimitive?.contentOrNull
-                val from = payload["effective_from"]?.jsonPrimitive?.contentOrNull
-                    ?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
-                if (slug == null || from == null) {
-                    EventPayload.Opaque("plan.curriculum_upgraded:malformed")
-                } else {
-                    EventPayload.CurriculumUpgraded(
-                        effectiveFrom = from,
-                        slug = slug,
-                        version = payload["version"]?.jsonPrimitive?.contentOrNull ?: "",
-                        policyPatch = payload["policy_patch"]?.jsonObject,
-                    )
+            "plan.policy_changed", "override.applied" -> {
+                val patch = payload["patch"] as? JsonObject
+                val from = date(payload["effective_from"].stringValue())
+                when {
+                    patch == null || (from == null && (type == "plan.policy_changed" || "effective_from" in payload)) ->
+                        EventPayload.Opaque(type, o, ReplayIssue.MALFORMED_POLICY)
+                    type == "override.applied" -> EventPayload.OverrideApplied(from, patch, payload["reason"].stringValue())
+                    else -> EventPayload.PolicyChanged(requireNotNull(from), patch)
                 }
             }
-            // D-032.5/§11.20: override.applied without effective_from = beginning of plan
-            "override.applied" -> EventPayload.OverrideApplied(
-                payload["effective_from"]?.let { LocalDate.parse(it.jsonPrimitive.content) },
-                payload.getValue("patch").jsonObject,
-                payload["reason"]?.jsonPrimitive?.content,
-            )
+            "plan.curriculum_upgraded" -> {
+                val slug = payload["slug"].stringValue()
+                val from = date(payload["effective_from"].stringValue())
+                val versionName = payload["version"].stringValue()
+                val patch = payload["policy_patch"] as? JsonObject
+                if (slug.isNullOrBlank() || from == null ||
+                    ("version" in payload && versionName == null) || ("policy_patch" in payload && patch == null)
+                ) {
+                    EventPayload.Opaque(type, o, ReplayIssue.MALFORMED_SWITCH)
+                } else {
+                    EventPayload.CurriculumUpgraded(from, slug, versionName ?: "", patch)
+                }
+            }
             // §11.26: recovery reads effective_from (a `date` key is NOT read),
             // else occurred_at_local's date — matches the Swift/TS engines.
             "plan.recovery_applied" -> EventPayload.RecoveryApplied(
                 payload["effective_from"]?.jsonPrimitive?.content?.let { LocalDate.parse(it) }
                     ?: LocalDate.parse(occurred.substring(0, 10)),
             )
-            "plan.paused" -> EventPayload.Paused(payloadDate("from"))
+            "plan.paused" -> {
+                val explicit = payload["effective_from"]
+                val legacy = payload["from"]
+                val value = explicit ?: legacy
+                val from = date(if (value == null) occurred.take(10) else value.stringValue())
+                if (from == null || (explicit != null && legacy != null && explicit != legacy)) {
+                    EventPayload.Opaque(type, o, ReplayIssue.MALFORMED_PAUSE)
+                } else {
+                    EventPayload.Paused(from)
+                }
+            }
             "plan.resumed" -> EventPayload.Resumed(payloadDate("anchor"))
             "plan.day_closed" -> EventPayload.DayClosed(payloadDate("date"))
             "starting_state.declared", "starting_state.amended" ->
                 EventPayload.StartingStateDeclared(parseStartingState(payload))
-            else -> EventPayload.Opaque(type)
+            else -> EventPayload.Opaque(type, o)
         }
-
-        return PlanEvent(
-            eventId = o.getValue("event_id").jsonPrimitive.content,
-            type = type,
-            payload = typed,
-            serverSeq = o["server_seq"]?.jsonPrimitive?.content?.toLongOrNull(),
-            deviceId = o["device_id"]?.jsonPrimitive?.content ?: "",
-            clientSeq = o["client_seq"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
-            occurredAtLocal = occurred,
-            schemaVersion = o["schema_version"]?.jsonPrimitive?.int ?: 1,
-            supersededBy = o["superseded_by"]?.jsonPrimitive?.content,
-        )
+        return event(typed)
     }
 }

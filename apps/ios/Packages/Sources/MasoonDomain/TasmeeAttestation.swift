@@ -32,6 +32,21 @@ public struct TasmeeAttestation: Equatable, Sendable {
         !trimmed(musammiName).isEmpty
     }
 
+    /// Only a complete, explicitly accepted hearing satisfies the advancement gate.
+    /// The score is a reported value, never an acceptance threshold.
+    public static func isVerifiedEvidence(_ evidence: JSONValue) -> Bool {
+        guard evidence["verified"]?.boolValue == true,
+              let hearing = parse(evidence), hearing.isFilled,
+              (0...100).contains(hearing.score), (0...Int(Int32.max)).contains(hearing.mistakeCount)
+        else { return false }
+        let parts = hearing.time.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count == 2,
+              parts.allSatisfy({ $0.count == 2 && $0.allSatisfy { $0.isASCII && $0.isNumber } }),
+              let hour = Int(parts[0]), let minute = Int(parts[1])
+        else { return false }
+        return hour < 24 && minute < 60
+    }
+
     /// Completion evidence payload. The fold reads the nested `verified` flag.
     public func evidenceJSON() -> JSONValue {
         .object([

@@ -20,6 +20,15 @@ data class CurriculumChange(val effectiveFrom: LocalDate, val slug: String, val 
     val key: String get() = "$slug@$version"
 }
 
+data class ReplayDiagnostic(val eventId: String, val code: ReplayIssue)
+
+private val patchKeys = setOf(
+    "new_amount", "target_range", "memorization_order", "active_weekdays", "listening_days",
+    "listening_count", "takrar_count", "takrar_spacing_minutes", "murajaah_daily_ceiling",
+    "recovery_policy", "cycle_week_mode", "sessions", "separate_session_completion",
+    "murajaah_ramp", "variable_overrides", "evidence_policy",
+)
+
 /**
  * Deterministic fold of the event log (ENGINE_SEMANTICS §9).
  * Task status truth: completed iff a non-superseded task.completed exists and no later
@@ -27,11 +36,7 @@ data class CurriculumChange(val effectiveFrom: LocalDate, val slug: String, val 
  */
 data class FoldResult(
     val completed: Set<String>,
-    /**
-     * E-4b (D-046): task_uids whose live completion was VERIFIED (teacher
-     * verification evidence, or an explicit `verified: true`). A subset of
-     * [completed]; an uncompleted task is never verified.
-     */
+    /** Advancement passes, including named listeners. See [verificationSources] for provenance. */
     val verifiedCompleted: Set<String>,
     val started: Set<String>,
     val excused: Set<String>,
@@ -46,6 +51,8 @@ data class FoldResult(
      * this is empty, which is every frozen fixture today.
      */
     val curriculumTimeline: List<CurriculumChange> = emptyList(),
+    val verificationSources: Map<String, VerificationSource> = emptyMap(),
+    val diagnostics: List<ReplayDiagnostic> = emptyList(),
 )
 
 /**
@@ -56,13 +63,15 @@ fun foldOrder(events: List<PlanEvent>): List<PlanEvent> =
     events.sortedWith(
         compareBy<PlanEvent> { it.serverSeq == null }
             .thenBy { it.serverSeq ?: 0L }
-            .thenBy { it.deviceId }
-            .thenBy { it.clientSeq }
+            .thenBy { if (it.serverSeq == null) it.deviceId else "" }
+            .thenBy { if (it.serverSeq == null) it.clientSeq else 0L }
+            .thenBy { it.eventId }
     )
 
 fun foldEvents(events: List<PlanEvent>): FoldResult {
     val completed = LinkedHashSet<String>()
-    val verifiedCompleted = LinkedHashSet<String>()
+    val verificationSources = linkedMapOf<String, VerificationSource>()
+    val diagnostics = mutableListOf<ReplayDiagnostic>()
     val started = LinkedHashSet<String>()
     val excused = LinkedHashSet<String>()
     val policyPatches = mutableListOf<PolicyPatchEntry>()
@@ -71,7 +80,16 @@ fun foldEvents(events: List<PlanEvent>): FoldResult {
     val curriculumTimeline = mutableListOf<CurriculumChange>()
     var startingState: LearnerStartingState? = null
 
+    fun appendPatch(eventId: String, from: LocalDate, patch: JsonObject) {
+        if (patch.keys.any { it !in patchKeys }) diagnostics.add(ReplayDiagnostic(eventId, ReplayIssue.UNKNOWN_PATCH_KEY))
+        policyPatches.add(PolicyPatchEntry(from, patch))
+    }
+
     for (e in foldOrder(events)) {
+        if (e.schemaVersion != 1) {
+            diagnostics.add(ReplayDiagnostic(e.eventId, ReplayIssue.UNSUPPORTED_VERSION))
+            continue
+        }
         if (e.supersededBy != null) continue // no-op for state (I-2), retained for history
         when (val p = e.payload) {
             is EventPayload.TaskStarted -> started.add(p.taskUid)
@@ -79,37 +97,49 @@ fun foldEvents(events: List<PlanEvent>): FoldResult {
                 completed.add(p.taskUid)
                 // Last live completion wins, so a re-completion can flip verified
                 // either way (teacher accepts, then rejects and re-marks).
-                if (p.verified) verifiedCompleted.add(p.taskUid) else verifiedCompleted.remove(p.taskUid)
+                if (p.verified) {
+                    verificationSources[p.taskUid] = p.verificationSource ?: VerificationSource.LEGACY
+                } else {
+                    verificationSources.remove(p.taskUid)
+                }
             }
             is EventPayload.TaskUncompleted -> {
                 completed.remove(p.taskUid)
-                verifiedCompleted.remove(p.taskUid)
+                verificationSources.remove(p.taskUid)
             }
             is EventPayload.TaskExcused -> excused.add(p.taskUid)
-            is EventPayload.PolicyChanged -> policyPatches.add(PolicyPatchEntry(p.effectiveFrom, p.patch))
+            is EventPayload.PolicyChanged -> appendPatch(e.eventId, p.effectiveFrom, p.patch)
             is EventPayload.OverrideApplied ->
-                policyPatches.add(PolicyPatchEntry(p.effectiveFrom ?: BEGINNING_OF_PLAN, p.patch))
+                appendPatch(e.eventId, p.effectiveFrom ?: BEGINNING_OF_PLAN, p.patch)
             is EventPayload.CurriculumUpgraded -> {
+                if (p.slug.isBlank()) {
+                    diagnostics.add(ReplayDiagnostic(e.eventId, ReplayIssue.MALFORMED_SWITCH))
+                    continue
+                }
                 curriculumTimeline.add(CurriculumChange(p.effectiveFrom, p.slug, p.version))
                 // A bundled policy_patch rides the SAME effective_from into the existing policy
                 // timeline — NOT a supervisor override, so it uses the plain policy-change append.
-                p.policyPatch?.let { policyPatches.add(PolicyPatchEntry(p.effectiveFrom, it)) }
+                p.policyPatch?.let { appendPatch(e.eventId, p.effectiveFrom, it) }
             }
             is EventPayload.RecoveryApplied -> recoveryDates.add(p.date)
-            is EventPayload.Paused -> pauses.add(PauseSpan(p.from, null))
+            is EventPayload.Paused -> {
+                if (pauses.isEmpty() || pauses.last().resumeAnchor != null) pauses.add(PauseSpan(p.from, null))
+            }
             is EventPayload.Resumed -> {
                 val open = pauses.indexOfLast { it.resumeAnchor == null }
                 if (open >= 0) pauses[open] = pauses[open].copy(resumeAnchor = p.anchor)
             }
             is EventPayload.StartingStateDeclared -> startingState = p.state
             is EventPayload.DayClosed -> Unit // bookkeeping marker; misses are derived, not stored
-            is EventPayload.Opaque -> Unit // I-4: preserved opaquely
+            is EventPayload.Opaque -> p.issue?.let { diagnostics.add(ReplayDiagnostic(e.eventId, it)) }
         }
     }
 
     return FoldResult(
         completed = completed,
-        verifiedCompleted = verifiedCompleted,
+        verifiedCompleted = verificationSources.keys,
+        verificationSources = verificationSources,
+        diagnostics = diagnostics,
         started = started,
         excused = excused,
         policyPatches = policyPatches.sortedBy { it.effectiveFrom },
@@ -141,10 +171,16 @@ fun FoldResult.isPaused(d: LocalDate): Boolean =
 /** Derived task status (DOMAIN_MODEL §3 invariants; never stored as truth). */
 enum class TaskStatus { PENDING, IN_PROGRESS, COMPLETED, MISSED, EXCUSED }
 
-fun deriveStatus(taskUid: String, taskDate: LocalDate, today: LocalDate, fold: FoldResult): TaskStatus = when {
+fun deriveStatus(
+    taskUid: String,
+    taskDate: LocalDate,
+    today: LocalDate,
+    fold: FoldResult,
+    windowClosesOn: LocalDate? = null,
+): TaskStatus = when {
     fold.completed.contains(taskUid) -> TaskStatus.COMPLETED
     fold.excused.contains(taskUid) -> TaskStatus.EXCUSED
-    taskDate < today -> TaskStatus.MISSED
+    (windowClosesOn ?: taskDate) < today -> TaskStatus.MISSED
     fold.started.contains(taskUid) -> TaskStatus.IN_PROGRESS
     else -> TaskStatus.PENDING
 }
