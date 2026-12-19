@@ -25,3 +25,5 @@ For a preview in Xcode, select **MasoonUIDemoApp.swift** under **MasoonUIDemo** 
 Add this directory as a local Swift package and link the **MasoonUI** library product. Pass your own display values and bindings. Set the SwiftUI locale and layout direction on the enclosing view. The attestation form hands a submission to its caller through a closure. In the demo, submitting a form changes a sample task’s status in memory and discards the form fields.
 
 The library uses Apple frameworks and system colors. This source export excludes the production app shell, branding artwork, downloaded content, Qur’an text, fonts and page geometry, networking, accounts, and release configuration.
+
+The timer measures active intervals with a monotonic clock. Backgrounding the example, hiding the control or disabling it pauses the timer. Resume explicitly to continue the same attempt. Leave the demo to discard its in-memory history.

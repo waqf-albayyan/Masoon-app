@@ -34,6 +34,10 @@ struct StudyDemoView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: MasoonSpacing.lg) {
+                    Text(word("عرض تجريبي. لا يُحفظ التقدّم.", "Demo only. Progress is not saved."))
+                        .masoonType(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+
                     SegmentedFilterBar(
                         options: [
                             .init(Panel.session, title: word("الجلسة", "Session"), icon: "checklist"),
@@ -52,7 +56,7 @@ struct StudyDemoView: View {
                 .frame(maxWidth: .infinity)
             }
             .background(MasoonColors.background)
-            .navigationTitle("Masoon-app")
+            .navigationTitle(word("مصون", "Masoon-app"))
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button(arabic ? "English" : "العربية") {
@@ -68,6 +72,15 @@ struct StudyDemoView: View {
                         showingAttestation = false
                     } onCancel: {
                         showingAttestation = false
+                    }
+                    .safeAreaInset(edge: .top) {
+                        Text(word(
+                            "استخدم اسمًا وهميًا. لن تُحفظ بيانات النموذج.",
+                            "Use a made-up name. Form entries are discarded."
+                        ))
+                        .masoonType(.subheadline)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal)
                     }
                 }
             }
@@ -113,7 +126,7 @@ struct StudyDemoView: View {
             TaskRow(
                 kind: .tasmee,
                 title: word("تصديق التسميع", "Recitation attestation"),
-                rangeText: word("بيانات تجريبية فقط", "Sample data only"),
+                rangeText: word("استخدم اسمًا وهميًا", "Use a made-up name"),
                 status: recordedAttestation ? .completed : .pending
             ) {
                 showingAttestation = true

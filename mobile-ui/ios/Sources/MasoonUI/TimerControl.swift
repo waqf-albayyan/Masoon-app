@@ -1,22 +1,78 @@
-// Bound elapsed-time control. The caller owns the timer state.
-
-import Combine
+// Monotonic study timer. Redraws never determine earned time.
+import Foundation
 import SwiftUI
 
-public struct TimerControl: View {
-    @Binding private var elapsed: TimeInterval
-    @Binding private var isRunning: Bool
+/// Only the accumulated duration travels between presentations. An uptime
+/// anchor is valid for one uninterrupted, explicitly started interval.
+public struct StudyTimer {
+    public private(set) var elapsed: TimeInterval
+    private var anchor: SuspendingClock.Instant?
+    private var banked: TimeInterval
+    public var isRunning: Bool { anchor != nil }
 
-    @Environment(\.locale) private var locale
-
-    // Keep a stable publisher and connect it only while the visible timer is running.
-    @State private var ticker = Timer.publish(every: 1, on: .main, in: .common)
-    @State private var tickerConnection: Cancellable?
-
-    public init(elapsed: Binding<TimeInterval>, isRunning: Binding<Bool>) {
-        self._elapsed = elapsed
-        self._isRunning = isRunning
+    public init(elapsed: TimeInterval = 0) {
+        self.elapsed = elapsed
+        self.banked = elapsed
     }
+
+    public mutating func start(at now: SuspendingClock.Instant = SuspendingClock.now) {
+        guard !isRunning else { return }
+        anchor = now
+    }
+
+    public mutating func refresh(at now: SuspendingClock.Instant = SuspendingClock.now) {
+        guard let anchor else { return }
+        let delta = anchor.duration(to: now).components
+        let seconds = Double(delta.seconds) + Double(delta.attoseconds) / 1e18
+        elapsed = max(elapsed, banked + seconds)
+    }
+
+    public mutating func pause(at now: SuspendingClock.Instant = SuspendingClock.now) {
+        guard isRunning else { return }
+        refresh(at: now)
+        banked = elapsed
+        anchor = nil
+    }
+}
+
+public struct TimerControl: View {
+    @Environment(\.locale) private var locale
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.isEnabled) private var isEnabled
+    @State private var localTimer = StudyTimer()
+    private let suppliedTimer: Binding<StudyTimer>?
+    private let externalElapsed: Binding<TimeInterval>?
+    private let externalRunning: Binding<Bool>?
+
+    public init(timer: Binding<StudyTimer>) {
+        suppliedTimer = timer
+        externalElapsed = nil
+        externalRunning = nil
+    }
+
+    /// Keep the original two-binding API for standalone controls.
+    public init(elapsed: Binding<TimeInterval>, isRunning: Binding<Bool>) {
+        suppliedTimer = nil
+        externalElapsed = elapsed
+        externalRunning = isRunning
+        _localTimer = State(initialValue: StudyTimer(elapsed: elapsed.wrappedValue))
+    }
+
+    private var timer: StudyTimer {
+        get { suppliedTimer?.wrappedValue ?? localTimer }
+        nonmutating set {
+            if let suppliedTimer {
+                suppliedTimer.wrappedValue = newValue
+            } else {
+                localTimer = newValue
+                externalElapsed?.wrappedValue = newValue.elapsed
+                externalRunning?.wrappedValue = newValue.isRunning
+            }
+        }
+    }
+
+    private var elapsed: TimeInterval { timer.elapsed }
+    private var isRunning: Bool { timer.isRunning }
 
     public var body: some View {
         VStack(spacing: MasoonSpacing.lg) {
@@ -42,29 +98,38 @@ public struct TimerControl: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text(isRunning ? locale.studyText("إيقاف المؤقت مؤقتاً", "Pause timer") : locale.studyText("تشغيل المؤقت", "Start timer")))
         }
-        .onReceive(ticker) { _ in
-            if isRunning { elapsed += 1 }
+        .task(id: isRunning) {
+            while isRunning && !Task.isCancelled {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                guard !Task.isCancelled, isRunning else { return }
+                timer.refresh()
+            }
         }
-        .onAppear { syncConnection() }
-        .onChange(of: isRunning) { _, _ in syncConnection() }
-        .onDisappear {
-            tickerConnection?.cancel()
-            tickerConnection = nil
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active { timer.pause() }
         }
-    }
-
-    private func syncConnection() {
-        if isRunning {
-            guard tickerConnection == nil else { return }
-            tickerConnection = ticker.connect()
-        } else {
-            tickerConnection?.cancel()
-            tickerConnection = nil
+        .onChange(of: isEnabled) { _, enabled in
+            if !enabled { timer.pause() }
+        }
+        .onDisappear { timer.pause() }
+        .onChange(of: externalRunning?.wrappedValue, initial: true) { _, running in
+            guard let running, running != isRunning else { return }
+            if running && scenePhase == .active && isEnabled {
+                timer.start()
+            } else {
+                timer.pause()
+            }
+        }
+        .onChange(of: externalElapsed?.wrappedValue) { _, value in
+            if let value, value != elapsed, !isRunning {
+                localTimer = StudyTimer(elapsed: value)
+            }
         }
     }
 
     private func toggle() {
-        isRunning.toggle()
+        guard scenePhase == .active, isEnabled else { return }
+        if isRunning { timer.pause() } else { timer.start() }
         MasoonHaptics.lightImpact()
     }
 
