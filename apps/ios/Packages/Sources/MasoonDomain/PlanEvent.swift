@@ -12,6 +12,7 @@ public enum PlanEventType {
     public static let planDayClosed = "plan.day_closed"
     public static let taskStarted = "task.started"
     public static let taskCompleted = "task.completed"
+    public static let completionPending = "task.completion_pending"
     public static let taskUncompleted = "task.uncompleted"
     public static let taskExcused = "task.excused"
     public static let assessmentLogged = "assessment.logged"

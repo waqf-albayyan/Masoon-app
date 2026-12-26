@@ -13,8 +13,6 @@ import Foundation
 public actor WatchSnapshotStore {
 
     private let fileURL: URL
-    private var cache: WatchDaySnapshot?
-    private var didLoad = false
 
     public init(fileURL: URL) {
         self.fileURL = fileURL
@@ -33,11 +31,10 @@ public actor WatchSnapshotStore {
     }
 
     public func current() -> WatchDaySnapshot? {
-        if didLoad { return cache }
-        didLoad = true
         guard let data = try? Data(contentsOf: fileURL) else { return nil }
-        cache = try? JSONDecoder().decode(WatchDaySnapshot.self, from: data)
-        return cache
+        guard let value = try? JSONDecoder().decode(WatchDaySnapshot.self, from: data),
+              value.corpusId == "quran" else { return nil }
+        return value
     }
 
     /// Stores unless the incoming snapshot is older than what we hold.
@@ -47,6 +44,7 @@ public actor WatchSnapshotStore {
     /// skipped as stale.
     @discardableResult
     public func store(_ snapshot: WatchDaySnapshot) throws -> Bool {
+        guard snapshot.corpusId == "quran" else { return false }
         if let existing = current(),
            existing.planId == snapshot.planId,
            existing.generatedAtUnixMillis > snapshot.generatedAtUnixMillis {
@@ -54,14 +52,10 @@ public actor WatchSnapshotStore {
         }
         let data = try JSONEncoder().encode(snapshot)
         try data.write(to: fileURL, options: .atomic)
-        cache = snapshot
-        didLoad = true
         return true
     }
 
     public func clear() throws {
         try? FileManager.default.removeItem(at: fileURL)
-        cache = nil
-        didLoad = true
     }
 }

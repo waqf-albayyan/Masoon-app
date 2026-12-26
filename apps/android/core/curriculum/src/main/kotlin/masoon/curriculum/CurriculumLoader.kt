@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.int
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -38,12 +39,28 @@ object CurriculumLoader {
 
     fun load(text: String): CompiledCurriculum {
         val root = Json.parseToJsonElement(text).jsonObject
+        if (!supportsQuran(root)) fail("unsupported curriculum corpus")
         val curriculum = parse(root)
         validate(curriculum)
         return curriculum
     }
 
     // ---------- parsing ----------
+
+    fun isQuranOnly(root: JsonObject): Boolean {
+        val meta = root["meta"] as? JsonObject ?: return false
+        return "corpora" !in meta || meta["corpora"] == JsonArray(listOf(JsonPrimitive("quran")))
+    }
+
+    /** Legacy definitions can include another kind alongside Quran. Expose only Quran. */
+    fun supportsQuran(root: JsonObject): Boolean {
+        val meta = root["meta"] as? JsonObject ?: return false
+        if ("corpora" !in meta) return true
+        val kinds = meta["corpora"] as? JsonArray ?: return false
+        return JsonPrimitive("quran") in kinds && kinds.all {
+            it == JsonPrimitive("quran") || it == JsonPrimitive("poem")
+        }
+    }
 
     private fun fail(msg: String): Nothing = throw CurriculumValidationException(msg)
 
@@ -70,8 +87,8 @@ object CurriculumLoader {
     private fun localizedText(el: JsonElement?): LocalizedText? {
         val o = el?.jsonObject ?: return null
         return LocalizedText(
-            ar = o["ar"]?.jsonPrimitive?.content,
-            en = o["en"]?.jsonPrimitive?.content,
+            ar = o["ar"]?.jsonPrimitive?.contentOrNull,
+            en = o["en"]?.jsonPrimitive?.contentOrNull,
         )
     }
 
@@ -82,7 +99,7 @@ object CurriculumLoader {
             titleAr = metaO["title"]?.jsonObject?.get("ar")?.jsonPrimitive?.content,
             titleEn = metaO["title"]?.jsonObject?.get("en")?.jsonPrimitive?.content,
             nonNegotiables = metaO["non_negotiables"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList(),
-            corpora = metaO["corpora"]?.jsonArray?.map { it.jsonPrimitive.content } ?: emptyList(),
+            corpora = metaO["corpora"]?.jsonArray?.map { it.jsonPrimitive.content }?.filter { it == "quran" } ?: emptyList(),
         )
 
         val unitsO = root.getValue("units").jsonObject
@@ -102,7 +119,11 @@ object CurriculumLoader {
 
         val sessions = root.getValue("sessions").jsonArray.map {
             val s = it.jsonObject
-            SessionDef(s.getValue("id").jsonPrimitive.content, s["default_time"]?.jsonPrimitive?.content)
+            SessionDef(
+                id = s.getValue("id").jsonPrimitive.content,
+                defaultTime = s["default_time"]?.jsonPrimitive?.content,
+                title = localizedText(s["title"] as? JsonObject),
+            )
         }
 
         val variables = root.getValue("variables").jsonObject.mapValues { (name, v) ->

@@ -4,7 +4,7 @@ This project contains the JVM libraries used by Masoon’s Android client. Use i
 
 | Module | What it contains |
 | --- | --- |
-| `:core:domain` | Plans, events, evidence, selection, and index parsers for caller-supplied Qur’an and poem metadata |
+| `:core:domain` | Plans, events, evidence, selection, and index parsers for caller-supplied Qur’an coordinates and legacy metadata |
 | `:core:curriculum` | Curriculum loading and validation, scheduling, forecasting, simulation, and the fixture runner |
 | `:core:audio` | Catalog and manifest parsers, range-to-playback planning, a transport interface, and the repeat-pause controller |
 | `:core:mushaf` | Right-to-left page and spread navigation, appearance preferences, controls visibility, and listening-evidence policy |
@@ -16,15 +16,15 @@ Install a JDK 21 and [Gradle 9.5.1](https://gradle.org/releases/). Gradle resolv
 From the repository root, run the fixture:
 
 ```sh
-gradle -p apps/android --quiet :core:curriculum:fixtureRun --args=fixtures/synthetic-poem
+gradle -p apps/android --quiet :core:curriculum:fixtureRun --args=fixtures/synthetic-plan
 ```
 
-The runner loads [the input](fixtures/synthetic-poem/input.json), [a curriculum](fixtures/synthetic-poem/curriculum.json), and [an invented eight-unit corpus](fixtures/synthetic-poem/corpus.json). It emits three projected tasks for 5–7 January 2026, followed by a `#STATE` checkpoint. The units carry coordinates and weights only. The fixture’s source digest is the SHA-256 of the synthetic count row `1<TAB>8<LF>`.
+The runner loads [the input](fixtures/synthetic-plan/input.json), [a curriculum](fixtures/synthetic-plan/curriculum.json), and [synthetic coordinates](fixtures/synthetic-plan/quran-ref.json). It emits three projected tasks for 5–7 January 2026, followed by a `#STATE` checkpoint. The example uses a page with ten artificial positions and schedules two per day. Its counts and boundaries are for testing only.
 
-Run the JVM tests:
+Run the focused JVM checks.
 
 ```sh
-gradle -p apps/android :core:domain:test :core:curriculum:test :core:audio:test :core:mushaf:test
+gradle -p apps/android :core:domain:test --tests '*ReplayCompatibilityTest' :core:curriculum:test --tests '*SyntheticPlanTest' :core:audio:test --tests '*RangePlaybackPlanTest'
 ```
 
 ## Distribution scope

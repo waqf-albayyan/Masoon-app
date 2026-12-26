@@ -58,7 +58,7 @@ def fixtures(root, example=EXAMPLE, vectors=HERE):
             curriculum["advancement"] = {"require_verified": True}
         (folder / "input.json").write_text(json.dumps(plan))
         (folder / "curriculum.json").write_text(json.dumps(curriculum))
-        shutil.copyfile(example / "poem-ref.json", folder / "poem-ref.json")
+        shutil.copyfile(example / "quran-ref.json", folder / "quran-ref.json")
         cases[name] = (folder, expected[status])
     return cases
 

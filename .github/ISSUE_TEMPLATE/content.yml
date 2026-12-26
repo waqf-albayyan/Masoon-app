@@ -5,7 +5,7 @@ body:
     id: edition
     attributes:
       label: Work, edition and location
-      description: Include surah and ayah, page, poem line, curriculum rule or entry identifier as appropriate.
+      description: Include surah and ayah, page, curriculum rule or entry identifier as appropriate.
     validations:
       required: true
   - type: textarea

@@ -1,15 +1,15 @@
 {
   "meta": {
-    "slug": "sample-poem-study",
+    "slug": "sample-study",
     "title": {
-      "ar": "تدريب على حفظ قصيدة",
-      "en": "Sample poem study"
+      "ar": "خطة تجريبية للحفظ",
+      "en": "Sample study plan"
     },
     "origin": "user",
     "version": "1.0.0",
     "non_negotiables": [],
     "corpora": [
-      "poem"
+      "quran"
     ]
   },
   "units": {
@@ -52,7 +52,7 @@
   ],
   "variables": {},
   "selectors": {
-    "next_lines": {
+    "next_ayahs": {
       "next_new": {
         "amount": "$pace"
       }
@@ -65,7 +65,7 @@
   },
   "rules": [
     {
-      "id": "review_lines",
+      "id": "review_ayahs",
       "when": {
         "day_class": "study",
         "session": "evening"
@@ -77,14 +77,14 @@
       }
     },
     {
-      "id": "learn_lines",
+      "id": "learn_ayahs",
       "when": {
         "day_class": "study",
         "session": "evening"
       },
       "emit": {
         "type": "new_hifz",
-        "select": "next_lines",
+        "select": "next_ayahs",
         "ordering": 1
       }
     }

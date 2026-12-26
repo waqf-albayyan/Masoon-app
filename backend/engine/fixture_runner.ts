@@ -11,22 +11,12 @@ import { ContentIndex } from "./content_index.ts";
 import { loadExtraCurricula } from "./curriculum_set.ts";
 import { loadCurriculum } from "./dsl.ts";
 import { generate, PlanGenerationContext } from "./generator.ts";
-import { loadPoemIndex } from "./poem_index.ts";
 import { loadQuranIndex } from "./quran_index.ts";
 import { serializeStream } from "./serialize.ts";
 import { EngineError } from "./types.ts";
 
-/**
- * ENGINE_PARITY §4.3: the corpus-KIND discriminator. Drawn from the same closed
- * vocabulary as `corpus-ref-v1.schema.json`'s `corpus_kind` and
- * `curriculum-v1.schema.json`'s `meta.corpora` (D-198) — the three are kept in
- * lockstep, so widening one without the others is exactly the drift this type
- * is here to make visible.
- */
-type CorpusKind = "quran" | "poem";
-
 interface CorpusRef {
-  kind: CorpusKind;
+  kind: "quran";
   path: string; // relative to the fixture dir, like curriculum_definition
 }
 
@@ -79,20 +69,6 @@ function readRelative(fixtureDir: string, rel: string): string {
   }
 }
 
-/**
- * ENGINE_PARITY §4.3 — resolve the fixture's single content-index slot.
- *
- * Both spellings are normalized to `{kind, path}` first, so the mutual-exclusion
- * rule is enforced in one place and `quran_ref` is provably just the `quran`
- * kind rather than a parallel code path that could drift from it.
- *
- * Any kind with no index implementation fails LOUDLY and by name. It must never
- * fall back to `QuranIndex` — a non-Qurʾān corpus read through Qurʾānic
- * page-density weights would produce a plausible-looking stream that is wrong
- * in every µp, which is far worse than not running at all. The `switch` below
- * is exhaustive over `CorpusKind`, so widening that union without adding an
- * index here is a compile error rather than a silent fallthrough.
- */
 function loadContentIndex(fixtureDir: string, input: FixtureInput): ContentIndex {
   const hasQuranRef = input.quran_ref !== undefined;
   const hasCorpusRef = input.corpus_ref !== undefined;
@@ -105,33 +81,12 @@ function loadContentIndex(fixtureDir: string, input: FixtureInput): ContentIndex
   const ref: CorpusRef = hasQuranRef
     ? { kind: "quran", path: input.quran_ref! }
     : input.corpus_ref!;
+  if (ref.kind !== "quran") throw new EngineError("fixture input: Quran reference required");
   const doc = JSON.parse(readRelative(fixtureDir, ref.path));
-
-  if (ref.kind === "quran") return loadQuranIndex(doc);
-
-  // Every non-Qurʾān kind reads a corpus-ref-v1 document, which carries its own
-  // `corpus_kind`. Disagreement is a hard error rather than a preference for
-  // either side: one of the two is wrong and the fixture must say which.
-  const declared = (doc as { corpus_kind?: unknown })?.corpus_kind;
-  if (declared !== ref.kind) {
-    throw new EngineError(
-      `fixture input: corpus_ref.kind "${ref.kind}" disagrees with the ` +
-        `document's own corpus_kind ${JSON.stringify(declared)}`,
-    );
+  if (doc?.corpus_kind !== undefined && doc.corpus_kind !== "quran") {
+    throw new EngineError("fixture input: foreign reference");
   }
-  switch (ref.kind) {
-    case "poem":
-      return loadPoemIndex(doc);
-    default: {
-      // Unreachable while `CorpusKind` is exhausted above; kept so a widened
-      // union fails here by name instead of silently reaching for QuranIndex.
-      const unhandled: never = ref.kind;
-      throw new EngineError(
-        `fixture input: corpus kind ${JSON.stringify(unhandled)} has no ` +
-          "ContentIndex implementation in the TypeScript engine",
-      );
-    }
-  }
+  return loadQuranIndex(doc);
 }
 
 export function runFixture(fixtureDir: string): string {

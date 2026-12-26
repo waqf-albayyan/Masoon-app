@@ -4,13 +4,13 @@
 
 ## English
 
-This guide describes the distributed Masoon 2.1 mobile apps. The source packages and examples available in this repository are listed in the [README](../README.md). Some controls vary by platform and by the goal you choose. The [release guide](public-releases.md) explains how to identify the version installed on your device.
+This guide covers Quran study in the Masoon 2.1 mobile apps. The source examples focus on Quran study, and installed versions may offer other choices. The source packages and examples available in this repository are listed in the [README](../README.md). Some controls vary by platform and by the goal you choose. The [release guide](public-releases.md) explains how to identify the version installed on your device.
 
 ### Create a plan
 
 1. On first launch, choose an interface language and tap **Continue**.
-2. At **What do you want to work on?**, select the Quran, a poem or both. For the Quran, choose **Read**, **Memorize** or **Revise**. For a poem, choose **Memorize** or **Revise**. Tap **Build my plan**. If you select both, Masoon creates a plan for each.
-3. Follow the setup screens for your goal. Set the time and amount you can manage, and enter the material you already know when asked. If you use your own poem, enter the title and verse count from your edition. Review the proposed plan before continuing.
+2. At **What do you want to work on?**, select the Quran. Choose **Read**, **Memorize** or **Revise**, then tap **Build my plan**.
+3. Follow the setup screens for your goal. Set the time and amount you can manage, and enter the material you already know when asked. Review the proposed plan before continuing.
 4. At the account step, choose **Continue locally for now** to keep the plan on this device. When **Your plan is ready** appears, choose **Start your first day**. The **Today** tab shows the work scheduled for the day, and **Plan** shows your schedule.
 
 ### Complete a session
@@ -37,13 +37,13 @@ You can create plans and mark local tasks complete while offline. Sign-in and a 
 
 ## العربية
 
-يصف هذا الدليل شاشات مصون على آيفون وأندرويد استنادًا إلى الشيفرة المصدرية للإصدار ٢٫١. قد تختلف بعض الأزرار باختلاف الجهاز والهدف الذي تختاره. يوضّح [دليل الإصدارات](public-releases.md) كيف تعرف رقم الإصدار المثبّت على جهازك.
+يشرح هذا الدليل دراسة القرآن الكريم في الإصدار ٢٫١ من مصون على آيفون وأندرويد. تقتصر الأمثلة البرمجية هنا على القرآن الكريم، وقد تظهر خيارات أخرى في النسخة المثبّتة على جهازك. قد تختلف بعض الأزرار باختلاف الجهاز والهدف الذي تختاره. يوضّح [دليل الإصدارات](public-releases.md) كيف تعرف رقم الإصدار المثبّت على جهازك.
 
 ### إنشاء خطة
 
 1. عند فتح التطبيق لأول مرة، اختر لغة الواجهة واضغط **متابعة**.
-2. في شاشة **ماذا تريد أن تُنجز؟** اختر القرآن أو منظومة أو كليهما. للقرآن اختر **تلاوة** أو **حفظ** أو **مراجعة**، وللمنظومة اختر **حفظ** أو **مراجعة**. ثم اضغط **بناء خطتي**. إذا اخترت القرآن والمنظومة معًا، ينشئ مصون خطة لكلٍّ منهما.
-3. تابع الإعداد بحسب هدفك. حدّد الوقت والمقدار المناسبين لك، وأدخل ما سبق أن حفظته عندما يطلب منك التطبيق ذلك. إذا اخترت منظومتك الخاصة، فأدخل عنوانها وعدد أبياتها كما في نسختك. راجع الخطة المقترحة قبل المتابعة.
+2. في شاشة **ماذا تريد أن تُنجز؟** اختر القرآن، ثم **تلاوة** أو **حفظ** أو **مراجعة**، واضغط **بناء خطتي**.
+3. تابع الإعداد بحسب هدفك. حدّد الوقت والمقدار المناسبين لك، وأدخل ما سبق أن حفظته عندما يطلب منك التطبيق ذلك. راجع الخطة المقترحة قبل المتابعة.
 4. في خطوة الحساب، اختر **المتابعة محليًا الآن** لحفظ الخطة على جهازك. عندما تظهر رسالة **خطتك جاهزة**، اضغط **ابدأ يومك الأول**. تجد مهام يومك في تبويب **اليوم**، والجدول في تبويب **الخطة**.
 
 ### إتمام جلسة

@@ -19,10 +19,15 @@ jobs:
           persist-credentials: false
       - name: Check the comparison gate
         run: python3 -B tests/planner_parity/test_check.py
+      - name: Validate Quran curricula, backup records and example inputs
+        run: |
+          python3 -m venv "$RUNNER_TEMP/schema-check"
+          "$RUNNER_TEMP/schema-check/bin/python" -m pip install "jsonschema==4.25.1"
+          "$RUNNER_TEMP/schema-check/bin/python" -B tests/planner_parity/test_contracts.py
       - uses: denoland/setup-deno@v2
         with:
           deno-version: v2.x
-      - name: Verify the original plan and synthetic poem
+      - name: Verify the example plan and synthetic coordinates
         run: deno test --no-config --no-remote --allow-read=backend/examples/synthetic-plan backend/examples/synthetic-plan/fixture_test.ts
       - uses: actions/setup-java@v4
         with:
@@ -37,5 +42,5 @@ jobs:
       - name: Verify planner rules and policy indexing
         run: |
           deno test --no-config --no-remote backend/engine/replay_compatibility_test.ts backend/engine/generator_policy_test.ts
-          swift test --package-path apps/ios/Packages --filter 'ReplayCompatibilityTests|PolicyTimelineTests|FoldTests|TasmeeAttestationTests'
-          gradle -p apps/android :core:domain:test --tests '*ReplayCompatibilityTest' --tests '*FoldTest' :core:curriculum:test --tests '*PolicyTimelineTest'
+          swift test --package-path apps/ios/Packages --filter 'ReplayCompatibilityTests|PolicyTimelineTests|FoldTests|TasmeeAttestationTests|SyntheticPlanTests|WatchStoreTests|PoemIndexTests'
+          gradle -p apps/android :core:domain:test --tests '*ReplayCompatibilityTest' --tests '*FoldTest' :core:curriculum:test --tests '*PolicyTimelineTest' --tests '*SyntheticPlanTest' :core:audio:test --tests '*RangePlaybackPlanTest'

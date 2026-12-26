@@ -1,10 +1,10 @@
 import input from "../examples/synthetic-plan/input.json" with { type: "json" };
 import curriculum from "../examples/synthetic-plan/curriculum.json" with { type: "json" };
-import poem from "../examples/synthetic-plan/poem-ref.json" with { type: "json" };
+import quran from "../examples/synthetic-plan/quran-ref.json" with { type: "json" };
 import { loadCurriculum } from "./dsl.ts";
 import { foldEvents, policyAt } from "./fold.ts";
 import { generate, type PlanGenerationContext } from "./generator.ts";
-import { loadPoemIndex } from "./poem_index.ts";
+import { loadQuranIndex } from "./quran_index.ts";
 import { assert, assertEquals } from "./test_assertions.ts";
 import { formatLocalDate, parseLocalDate, type PlanEvent, type PlanPolicy } from "./types.ts";
 
@@ -26,7 +26,7 @@ function context(events: PlanEvent[]): PlanGenerationContext {
   return {
     ...input,
     curriculum: loadCurriculum(curriculum),
-    quran: loadPoemIndex(poem),
+    quran: loadQuranIndex(quran),
     policy: input.policy as PlanPolicy,
     event_log: events,
   };

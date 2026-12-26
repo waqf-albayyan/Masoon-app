@@ -6,18 +6,16 @@ Run the planner from the repository root with [Deno 2](https://deno.com/).
 deno run --no-config --no-remote --no-prompt --allow-read=backend/examples/synthetic-plan backend/engine/fixture_runner.ts backend/examples/synthetic-plan
 ```
 
-The example projects three evenings of study for the six-line
-[sample poem](examples/synthetic-plan/window-lamp.txt). It prints three new
-memorization tasks, two reviews, and a `#STATE` line with `status=completed`.
-The example's `today` precedes the plan start, so these tasks represent a
-projection.
+The example projects three evenings of study from six synthetic coordinates.
+It prints three new memorization tasks, two reviews, and a `#STATE` line with
+`status=completed`. The example's `today` precedes the plan start.
 
 ```text
-2028-05-01|study|evening|1|new_hifz|learn_lines|1:1-2|||||5|self|first_active_day|4ccca84c-83b6-5413-92c2-ee5a8ed4ef04
+2028-05-01|study|evening|1|new_hifz|learn_ayahs|1:1-2|||||5|self|first_active_day|8c5f4a8d-6a6f-501a-af5e-0576aed77ef9
 ```
 
-This row assigns lines 1–2 of work 1, estimates five minutes, and uses a
-self-check for completion. The last field is a deterministic task ID.
+This row assigns the first two positions, estimates five minutes, and uses
+a self-check for completion. The last field is a deterministic task ID.
 
 ## Change the example
 
@@ -25,19 +23,17 @@ self-check for completion. The last field is a deterministic task ID.
   position, date window, pace, and event log.
 - [curriculum.json](examples/synthetic-plan/curriculum.json) defines study days,
   the new-material and review rules, and when the plan completes.
-- [poem-ref.json](examples/synthetic-plan/poem-ref.json) defines the ordered
-  works and counts their study units. `source_sha256` records the hash of the
-  UTF-8 sample poem.
-
-The wire fields `surah` and `ayah` represent work and line numbers in this
-example. Keep the unit count and source hash aligned with any edits to the
-sample text.
+- [quran-ref.json](examples/synthetic-plan/quran-ref.json) supplies synthetic
+  coordinates in the Quran index format. Its 114 rows each contain six slots.
+  The first artificial page contains ten slots, so each is worth 100,000
+  micropages. All counts and boundaries are for testing only. No Quran
+  text, edition, or real page or juzʾ data is included.
 
 ## Use the engine from TypeScript
 
-Load the curriculum with `loadCurriculum` from [dsl.ts](engine/dsl.ts) and a
-content index with `loadPoemIndex` from [poem_index.ts](engine/poem_index.ts) or
-`loadQuranIndex` from [quran_index.ts](engine/quran_index.ts). Pass them to
+Load the curriculum with `loadCurriculum` from [dsl.ts](engine/dsl.ts) and
+the reference with `loadQuranIndex` from [quran_index.ts](engine/quran_index.ts).
+Pass them to
 `generate(context, window)` in [generator.ts](engine/generator.ts). The context
 supplies a policy, calendar, starting position, event log, and explicit `today`
 date. The generator returns tasks and a state snapshot. Its inputs and results

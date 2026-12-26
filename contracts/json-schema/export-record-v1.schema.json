@@ -21,9 +21,6 @@
     },
     {
       "$ref": "#/$defs/CurriculumDefinitionRecord"
-    },
-    {
-      "$ref": "#/$defs/CorpusRecord"
     }
   ],
   "$defs": {
@@ -133,7 +130,7 @@
           "$ref": "#/$defs/UuidLike"
         },
         "corpus_id": {
-          "$ref": "#/$defs/ContentIdentifier"
+          "const": "quran"
         },
         "curriculum_slug": {
           "$ref": "#/$defs/ContentIdentifier"
@@ -392,58 +389,6 @@
         }
       }
     },
-    "CorpusRecord": {
-      "description": "Content reference and progress for a corpus-based plan.",
-      "type": "object",
-      "required": [
-        "kind",
-        "corpus_id",
-        "content_ref_id",
-        "content_ref_checksum"
-      ],
-      "additionalProperties": false,
-      "properties": {
-        "kind": {
-          "const": "corpus"
-        },
-        "plan_id": {
-          "$ref": "#/$defs/UuidLike",
-          "description": "Links this reference to the plan so the importer can verify the selected content checksum."
-        },
-        "corpus_id": {
-          "$ref": "#/$defs/ContentIdentifier"
-        },
-        "content_ref_id": {
-          "type": "string",
-          "minLength": 1,
-          "description": "Identifier of the referenced content."
-        },
-        "content_ref_checksum": {
-          "$ref": "#/$defs/Sha256Hex"
-        },
-        "custom_poem": {
-          "$ref": "#/$defs/CustomPoemSnapshot"
-        }
-      },
-      "anyOf": [
-        {
-          "required": [
-            "plan_id"
-          ],
-          "properties": {
-            "plan_id": {}
-          }
-        },
-        {
-          "required": [
-            "custom_poem"
-          ],
-          "properties": {
-            "custom_poem": {}
-          }
-        }
-      ]
-    },
     "ContentIdentifier": {
       "type": "string",
       "pattern": "^[A-Za-z0-9][A-Za-z0-9_:.\\-]*$"
@@ -530,46 +475,6 @@
             "published",
             "archived"
           ]
-        }
-      }
-    },
-    "CustomPoemSnapshot": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "id",
-        "title",
-        "unit_count",
-        "checkpoint_units",
-        "created_at",
-        "updated_at"
-      ],
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1
-        },
-        "title": {
-          "type": "string",
-          "minLength": 1
-        },
-        "author": {
-          "type": "string"
-        },
-        "unit_count": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 1000000
-        },
-        "checkpoint_units": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "created_at": {
-          "$ref": "#/$defs/Iso8601DateTime"
-        },
-        "updated_at": {
-          "$ref": "#/$defs/Iso8601DateTime"
         }
       }
     }

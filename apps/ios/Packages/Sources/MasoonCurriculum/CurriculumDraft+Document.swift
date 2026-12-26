@@ -350,7 +350,7 @@ enum CurriculumDraftCoding {
             origin: obj["origin"]?.stringValue,
             licenseNote: obj["license_note"]?.stringValue,
             version: obj["version"]?.stringValue,
-            corpora: obj["corpora"]?.arrayValue?.compactMap(\.stringValue))
+            corpora: try CurriculumLoader.quranCorpora(obj["corpora"]))
     }
 
     static func metaToJSON(_ meta: MetaDraft) -> JSONValue {

@@ -10,6 +10,12 @@ class RangePlaybackPlanTest {
     private val index = FakeContentIndex()
 
     @Test
+    fun onlyQuranRecitersAreSupported() {
+        assertEquals(Corpus.QURAN, Corpus.fromCode("quran"))
+        assertEquals(null, Corpus.fromCode("poem"))
+    }
+
+    @Test
     fun `plan expands the range into units and carries reciter and corpus`() {
         val range = CanonicalRange.ofWork(1, 1, 3)
         val plan = QuranRangePlayback.plan(range, index, "alafasy", count = 2, displayTitle = "At-Tawbah")

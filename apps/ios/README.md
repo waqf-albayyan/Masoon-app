@@ -14,6 +14,6 @@ swift test --package-path apps/ios/Packages --filter SyntheticPlanTests
 swift run --package-path apps/ios/Packages FixtureRunner apps/ios/Packages/Tests/MasoonCurriculumTests/Fixtures/synthetic-plan
 ```
 
-The synthetic fixture uses an invented work with five numbered units. One task covers units 1–2 and the stream ends with a `#STATE` line. The zero corpus checksum marks invented metadata with no upstream source. The sample requires no account, network access or bundled content.
+The synthetic fixture uses an artificial Quran index. One task covers positions 1–2 and the stream ends with a `#STATE` line. The index contains no scripture or edition data. Use it only for testing. The sample requires no account, network access or bundled content.
 
 The production iOS and watchOS app targets are outside this distribution. The Xcode project depends on app-specific signing and service configuration. The production app also composes the data, account, billing, audio and Mushaf modules and expects resource bundles containing reference work databases, recitation metadata and page fonts. This package omits those modules and bundles, the app icons and artwork, and the production curriculum catalogs. The source supports callers supplying their own appropriately licensed content indexes and curriculum definitions.

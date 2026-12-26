@@ -1,6 +1,6 @@
 # Content in the public source edition
 
-The planner uses canonical work and unit identifiers. It can run with a small content index supplied by the caller. The examples use invented plans, dates, work descriptions and counts. Their tasks demonstrate the scheduling rules without copying a published edition.
+The planner uses canonical work and unit identifiers. It can run with a small content index supplied by the caller. The examples use invented plans, dates, coordinates and counts. Their tasks demonstrate the scheduling rules without copying a published edition.
 
 | Material | Public distribution |
 | --- | --- |

@@ -2,7 +2,7 @@
   "meta": {
     "slug": "synthetic_practice",
     "title": { "ar": "تمرين تجريبي", "en": "Synthetic practice" },
-    "corpora": ["poem"],
+    "corpora": ["quran"],
     "non_negotiables": []
   },
   "units": {

@@ -2,7 +2,7 @@
   "fixture_id": "synthetic-plan",
   "plan_id": "00000000-0000-0000-0000-000000000001",
   "curriculum_definition": "curriculum.json",
-  "corpus_ref": { "kind": "poem", "path": "content-index.json" },
+  "corpus_ref": { "kind": "quran", "path": "quran-ref.json" },
   "today": "2030-01-07",
   "window": { "from": "2030-01-07", "to": "2030-01-07" },
   "policy": {

@@ -38,7 +38,15 @@ class Engine(private val curriculum: CompiledCurriculum) {
         generateFull(context, window).tasks
 
     fun generateFull(context: PlanGenerationContext, window: DateRange): GenerationResult =
-        Simulation(curriculum, context, window).run()
+        generateFull(context, window) {}
+
+    /** A cancelled preview must stop before producing another day. A throwing
+     * check discards this run without publishing a partial projection. */
+    fun generateFull(
+        context: PlanGenerationContext,
+        window: DateRange,
+        checkActive: () -> Unit,
+    ): GenerationResult = Simulation(curriculum, context, window).simulate(checkActive)
 }
 
 // ---------------------------------------------------------------------------
@@ -331,9 +339,10 @@ private class Simulation(
 
     // ---------------------------------------------------------------- run --
 
-    fun run(): GenerationResult {
+    fun simulate(checkActive: () -> Unit): GenerationResult {
         var d = anchor
         while (d <= window.to) {
+            checkActive()
             processDay(d)
             d = d.plusDays(1)
         }

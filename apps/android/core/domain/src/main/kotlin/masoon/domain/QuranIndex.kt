@@ -226,6 +226,8 @@ class QuranIndex private constructor(
         /** Loads contracts/fixtures/quran/quran-ref.json (data boundary; JSON never enters engine math). */
         fun fromJson(text: String): QuranIndex {
             val root = Json.parseToJsonElement(text).jsonObject
+            val kind = root["corpus_kind"]?.jsonPrimitive?.content
+            require(kind == null || kind == "quran") { "quran-ref: foreign reference" }
             val counts = root.getValue("surah_ayah_counts").jsonArray.map { it.jsonPrimitive.int }.toIntArray()
             fun markers(key: String): List<IntArray> =
                 root.getValue(key).jsonArray.map { row ->

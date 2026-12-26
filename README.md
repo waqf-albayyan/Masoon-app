@@ -1,18 +1,18 @@
 # Masoon-app · مصون
 
-Masoon is an Arabic-first memorization planner. This public source edition contains the planning engines used to turn a curriculum, a learner’s starting point, and a calendar into daily tasks. It also includes mobile interface examples, shared data contracts and selected offline sync logic.
+Masoon is an Arabic-first Quran memorization planner. This public source edition contains the planning engines used to turn a curriculum, a learner’s starting point, and a calendar into daily tasks. It also includes mobile interface examples, shared data contracts and selected offline sync logic.
 
-مصون تطبيق لتنظيم الحفظ والمراجعة. يضم هذا المستودع شيفرة محرك التخطيط، وأمثلة لواجهات الهاتف، وعقود البيانات المشتركة. يمكنك تجربة التخطيط محليًا ببيانات تدريبية دون حساب أو اتصال بخدمات مصون.
+مصون تطبيق لتنظيم حفظ القرآن الكريم ومراجعته. يضم هذا المستودع شيفرة محرك التخطيط، وأمثلة لواجهات الهاتف، وعقود البيانات المشتركة. يمكنك تجربة التخطيط محليًا ببيانات تدريبية دون حساب أو اتصال بخدمات مصون.
 
 ## Try the planner
 
-With Deno 2 installed, run this command from the repository root. It schedules six lines of an original sample poem over three evenings. The inputs are local files. No account or network access is required.
+With Deno 2 installed, run this command from the repository root. It schedules six synthetic positions over three evenings. The example contains no scripture or edition data. The inputs are local files. No account or network access is required.
 
 ```sh
 deno run --no-config --no-remote --no-prompt --allow-read=backend/examples/synthetic-plan backend/engine/fixture_runner.ts backend/examples/synthetic-plan
 ```
 
-The output contains five task rows followed by a final state with `status=completed`. Change the pace or study window in the example to see how the plan changes. [Example and field guide](backend/README.md)
+The test coordinates are unsuitable for study. The output contains five task rows followed by a final state with `status=completed`. Change the pace or study window in the example to see how the plan changes. [Example and field guide](backend/README.md)
 
 Run the [cross-platform replay checks](docs/testing.md) to compare the same histories in all three engines. See the [change log](CHANGELOG.md) for current changes.
 

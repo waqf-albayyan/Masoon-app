@@ -9,6 +9,20 @@ final class ReplayCompatibilityTests: XCTestCase {
                   occurredAtLocal: "2026-07-12T23:30:00-07:00", schemaVersion: version, payload: payload)
     }
 
+    func testOnlyLaterServerCompletionReleasesDatedReview() {
+        let payload = JSONValue.object(["task_uid": .string("t"), "date": .string("2026-07-12")])
+        func server(_ seq: Int64, _ type: String) -> PlanEvent {
+            PlanEvent(eventId: "s\(seq)", type: type, serverSeq: seq, deviceId: "d", clientSeq: seq,
+                      occurredAtLocal: "2026-07-12T23:30:00-07:00", payload: payload)
+        }
+        let history = [server(2, "task.completion_pending"), event(3, "task.completed", payload)]
+        XCTAssertNil(EventFold.fold(history).completions["t"])
+        XCTAssertEqual(EventFold.outstandingReviews(history + [server(1, "task.completed")]), ["s2": "t"])
+        let resolved = history + [server(4, "task.completed")]
+        XCTAssertTrue(EventFold.outstandingReviews(resolved).isEmpty)
+        XCTAssertNotNil(EventFold.fold(resolved).completions["t"])
+    }
+
     func testListenerProvenanceAndLastLiveCompletion() throws {
         let evidence = TasmeeAttestation(musammiName: "Listener", time: "06:40", score: 0, mistakeCount: 0).evidenceJSON()
         let pass = event(1, "task.completed", .object(["task_uid": .string("t"), "evidence": evidence]))

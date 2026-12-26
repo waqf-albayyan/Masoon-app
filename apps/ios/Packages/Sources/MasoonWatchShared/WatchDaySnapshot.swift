@@ -28,6 +28,7 @@ public struct WatchDaySnapshot: Codable, Equatable, Sendable {
     public static let currentSchemaVersion = 1
 
     public var schemaVersion: Int
+    public private(set) var corpusId: String?
 
     /// Never "the current plan": the ingestor routes per plan, and a learner can
     /// switch plans between a snapshot being sent and a completion coming back.
@@ -93,6 +94,7 @@ public struct WatchDaySnapshot: Codable, Equatable, Sendable {
         wipe: Bool = false
     ) {
         self.schemaVersion = schemaVersion
+        self.corpusId = "quran"
         self.planId = planId
         self.planTimezone = planTimezone
         self.accountScope = accountScope
@@ -110,6 +112,7 @@ public struct WatchDaySnapshot: Codable, Equatable, Sendable {
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         schemaVersion = try c.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 0
+        corpusId = try c.decodeIfPresent(String.self, forKey: .corpusId)
         planId = try c.decode(String.self, forKey: .planId)
         planTimezone = try c.decodeIfPresent(String.self, forKey: .planTimezone) ?? "UTC"
         accountScope = try c.decodeIfPresent(String.self, forKey: .accountScope) ?? ""
@@ -153,7 +156,7 @@ public struct WatchDay: Codable, Equatable, Sendable {
 /// One task as the wrist sees it.
 ///
 /// Display strings are formatted **on the phone** by `FeatureToday`'s own
-/// formatters, so the watch never needs `QuranIndex`, the poem corpora, the
+/// formatters, so the watch never needs `QuranIndex`, the
 /// surah-name catalogue or any localization table — and the wrist can never
 /// drift from what the phone shows for the same task.
 public struct WatchTaskRow: Codable, Equatable, Sendable {
