@@ -1,10 +1,10 @@
 {
-  "fixture_id": "synthetic-poem",
+  "fixture_id": "synthetic-plan",
   "plan_id": "00000000-0000-4000-8000-000000000001",
   "curriculum_definition": "curriculum.json",
   "corpus_ref": {
-    "kind": "poem",
-    "path": "poem-ref.json"
+    "kind": "quran",
+    "path": "quran-ref.json"
   },
   "today": "2028-04-30",
   "window": {

@@ -4,7 +4,7 @@ These contracts describe data for listening and offline playback.
 
 | Schema | Document |
 | --- | --- |
-| [Catalog](../json-schema/audio-catalog-v1.schema.json) | A list of reciters, their corpus kinds, and their playback sources. Qur’an entries use the configured index for unit counts. Poem entries supply per-work unit counts. |
+| [Catalog](../json-schema/audio-catalog-v1.schema.json) | A list of reciters, their corpus kinds, and their playback sources. The Android player accepts Quran entries only, with unit counts from the configured index. The schema also describes older catalogs. |
 | [Manifest](../json-schema/audio-manifest-v1.schema.json) | One reciter and audio source, with an HTTPS base URL and a per-unit path template. |
 | [Mirror manifest](../json-schema/audio-mirror-manifest-v1.schema.json) | The base playback fields plus an index of the surah packages available from a static mirror. |
 | [Surah package v1](../json-schema/audio-surah-package-v1.schema.json) | A package descriptor whose six-digit MP3 keys encode the surah and ayah. Verify the decoded surah against the package surah. |

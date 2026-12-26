@@ -258,7 +258,7 @@ internal object CurriculumDraftCoding {
             origin = (obj["origin"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
             licenseNote = (obj["license_note"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
             version = (obj["version"] as? JsonPrimitive)?.takeIf { it.isString }?.content,
-            corpora = (obj["corpora"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.takeIf { p -> p.isString }?.content },
+            corpora = (obj["corpora"] as? JsonArray)?.let { listOf("quran") },
         )
     }
 
@@ -933,6 +933,7 @@ internal object CurriculumDraftCoding {
     fun parseDocument(json: JsonElement): CurriculumDraft {
         val root = json as? JsonObject ?: fail("root is not an object")
 
+        if (!CurriculumLoader.supportsQuran(root)) fail("unsupported curriculum corpus")
         val meta = parseMeta(root["meta"] ?: fail("meta missing"))
         val units = parseUnits(root["units"] ?: fail("units missing"))
         val calendar = parseCalendar(root["calendar"] ?: fail("calendar missing"))

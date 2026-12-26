@@ -8,6 +8,8 @@ A client validates the action, assigns the event ID and local sequence, appends 
 
 ### Watch ingest
 
+Only snapshots marked `corpusId = "quran"` become current. Older snapshots can still be decoded. A full queue refuses new actions, and an unreadable queue retains its bytes for recovery. Check `WatchQueueStore.issue()` before treating an empty result as an empty queue.
+
 The Apple Watch companion queues actions for the phone via WatchConnectivity. The phone checks account scope, deduplicates by event ID, and checks whether a newer action already applies to the same task and scheduled date. The phone keeps the wrist event ID and action timestamp, assigns the phone's device ID and next client sequence, and writes through the same plan store transaction.
 
 ## 2. Outbox

@@ -2,7 +2,7 @@
 
 ## 1. Value objects
 
-- A `CanonicalPosition` identifies one unit within a corpus. A `CanonicalRange` covers an inclusive, ordered span within a single work. A Qur’an range is scoped by riwāyah and uses `surah`, `ayah_start`, and `ayah_end`. A selection crossing surahs uses an array of ranges. Some serializers retain these field names for poem work and unit coordinates.
+- A `CanonicalPosition` identifies one unit within a corpus. A `CanonicalRange` covers an inclusive, ordered span within a single work. A Qur’an range is scoped by riwāyah and uses `surah`, `ayah_start`, and `ayah_end`. A selection crossing surahs uses an array of ranges.
 - A projection maps a canonical range to pages and lines in a specific edition. Edition and page can change independently of the canonical range.
 - A `QuranAmount` combines a unit and value. The content index resolves it to an atomic-unit count or page-equivalent weight, depending on the unit. The planner uses integer micropages for weight calculations.
 - A plan-local date and weekday describe calendar inputs. The app resolves wall-clock timestamps in the plan's time zone before handing dates to the engine.
@@ -21,6 +21,8 @@ A task instance is a regenerable projection of a plan, curriculum, and event log
 The event envelope carries an `event_id`, `plan_id`, `type`, `schema_version`, `payload`, `device_id`, `client_seq`, and `occurred_at_local`. A sync service may attach an actor, a `server_seq`, and a `superseded_by` reference. The client generates the UUIDv7 event ID once and reuses it on retry. `client_seq` increases on the writing device.
 
 Event families include plan lifecycle and policy changes, starting-state declarations, task actions, supervisor overrides, and assessments. Task action payloads carry the task ID and its scheduled plan-local date. `occurred_at_local` is the action timestamp with its original UTC offset.
+
+The native clients retain a `task.completion_pending` claim without awarding credit. They ignore unacknowledged completions for a held task until the server records a later completion for the same task and scheduled date. The TypeScript planner expects a reconciled history for this case.
 
 Preserve acknowledged event contents. A learner reversal or a supervisor correction is represented by a new event. Superseded records remain available in history. The fold applies acknowledged events in server sequence order, then pending local events in device and client sequence order. An unknown event type is preserved as opaque data and does not change the derived state.
 

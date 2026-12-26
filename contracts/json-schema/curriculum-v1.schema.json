@@ -293,14 +293,13 @@
           "default": "1.0.0"
         },
         "corpora": {
-          "description": "Kinds of content to which the curriculum applies. Omission implies Qur’an only.",
+          "description": "Quran study only. Earlier definitions can omit this field.",
           "type": "array",
           "minItems": 1,
           "uniqueItems": true,
           "items": {
             "enum": [
-              "quran",
-              "poem"
+              "quran"
             ]
           }
         }

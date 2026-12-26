@@ -1,3 +1,4 @@
+import Foundation
 import MasoonDomain
 
 /// Typed model of `curriculum-v1` compiled definitions (PRD §8.2/§8.3,
@@ -290,7 +291,20 @@ public struct CompiledCurriculum: Sendable {
     /// takes `ar`; the two English-skeleton modes take `en` (D-036).
     public func sessionTitle(id: String, arabic: Bool) -> String? {
         guard let title = sessionTitles[id] else { return nil }
-        return arabic ? (title["ar"] ?? title["en"]) : (title["en"] ?? title["ar"])
+        if arabic { return title["ar"] }
+        if let english = title["en"], !english.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return english
+        }
+        // The original Masoon Method has Arabic-only dayparts. Preserve
+        // custom labels and keep the versioned curriculum bytes unchanged.
+        if slug == "masoon_method" {
+            switch (id, title["ar"]) {
+            case ("morning", "الصباح"): return "Morning"
+            case ("evening", "المساء"): return "Evening"
+            default: break
+            }
+        }
+        return title["ar"]
     }
 
     /// The curriculum's explanation for a rule id, in the UI
@@ -426,6 +440,16 @@ public struct CompiledCurriculum: Sendable {
 // MARK: - Loader
 
 public enum CurriculumLoader {
+    /// Read older mixed definitions without turning them into new non-Quran plans.
+    static func quranCorpora(_ value: JSONValue?) throws -> [String]? {
+        guard let value else { return nil }
+        guard let kinds = value.arrayValue, kinds.contains(.string("quran")),
+              kinds.allSatisfy({ $0 == .string("quran") || $0 == .string("poem") }) else {
+            throw CurriculumError.malformed("unsupported curriculum corpus")
+        }
+        return ["quran"]
+    }
+
     public static func load(json: JSONValue) throws -> CompiledCurriculum {
         guard let root = json.objectValue else { throw CurriculumError.malformed("root is not an object") }
 
@@ -435,7 +459,7 @@ public enum CurriculumLoader {
         }
         let nonNegotiables = (meta["non_negotiables"]?.arrayValue ?? []).compactMap(\.stringValue)
         // C:PCC-8/PCC-13. Absence means Qur'an-only (schema-documented default).
-        let corpora = meta["corpora"]?.arrayValue?.compactMap(\.stringValue) ?? ["quran"]
+        let corpora = try quranCorpora(meta["corpora"]) ?? ["quran"]
 
         // units
         guard let units = root["units"]?.objectValue,

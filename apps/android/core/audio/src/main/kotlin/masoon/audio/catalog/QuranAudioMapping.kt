@@ -9,12 +9,6 @@ import masoon.domain.ContentIndex
  * built by this, then handed to an [AudioSource] ([resolvedUrl]) per unit at the point the actual
  * URL/local file is needed — this module never fuses the two.
  *
- * Corpus-agnostic by construction ([ContentIndex], not `QuranIndex` directly), matching this
- * whole package's "generic today, only Qur'an wired up" naming discipline ([Corpus]). Still named
- * `QuranAudioMapping` because Qur'an is the only corpus with reciter audio today — a future
- * poem-corpus mapping would get its own type once poem audio (D-084, still gated) actually
- * exists, rather than this one silently growing a second responsibility.
- *
  * Ported from `apps/ios/Packages/Sources/MasoonAudio/QuranAudioMapping.swift`.
  */
 class QuranAudioMappingException(

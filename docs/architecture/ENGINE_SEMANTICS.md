@@ -6,7 +6,7 @@ The planner interprets versioned [curriculum definitions](../../contracts/json-s
 
 A page-equivalent is 1,000,000 micropages. For Qur’an page-based calculation, each ayah receives the integer quotient of 1,000,000 divided by the number of ayahs assigned to its projection page. A range weighs the sum of its ayah weights. The standard Qur’an amounts use 20,000,000 micropages per juzʾ, 10,000,000 per hizb, 2,500,000 per rubʿ, and 66,666 per line. Decimal amounts convert to integer micropages with round-half-up. Ayah-count selection uses the number of atomic units.
 
-A corpus with a uniform atomic-unit weight can convert a unit count into micropages. With a nonuniform index, a selector that requires a weight must receive a supported weight-based amount. For example, the [poem reference format](../../contracts/json-schema/corpus-ref-v1.schema.json) specifies 100,000 micropages per atomic unit.
+The number of ayahs on a page varies. A selector that requires a weight must receive a supported weight-based amount. The [synthetic example](../../backend/README.md) uses a ten-position first page to make the workload easy to verify.
 
 The workload calculation uses integer rates and strength multipliers. The multipliers, scaled by 1,000, are 1,000 for strong, 1,200 for moderate, and 1,500 for weak material. Mixed-strength selections sum weighted units before rounding the result to minutes. Repetition estimates include the number of repetitions. Listening multiplies the lesson rate by the number of listens.
 

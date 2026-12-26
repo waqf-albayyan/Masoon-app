@@ -1,6 +1,7 @@
 package masoon.domain
 
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Sentinel "beginning of plan" date for overrides without effective_from (§11.20/D-032.5). */
 val BEGINNING_OF_PLAN: LocalDate = LocalDate(1, 1, 1)
@@ -68,8 +69,32 @@ fun foldOrder(events: List<PlanEvent>): List<PlanEvent> =
             .thenBy { it.eventId }
     )
 
+/** Original claims stay inert. Only a separate canonical completion of the dated task resolves review. */
+fun outstandingReviews(events: List<PlanEvent>): Map<String, String> {
+    val claims = events.filter { it.schemaVersion == 1 && it.type == "task.completion_pending" && it.supersededBy == null }
+    if (claims.isEmpty()) return emptyMap()
+    val accepted = mutableMapOf<Pair<String, LocalDate>, Long>()
+    for (event in events) {
+        if (event.schemaVersion != 1 || event.supersededBy != null) continue
+        val done = event.payload as? EventPayload.TaskCompleted ?: continue
+        val seq = event.serverSeq ?: continue
+        val key = done.taskUid to (done.date ?: continue)
+        accepted[key] = maxOf(accepted[key] ?: 0L, seq)
+    }
+    return buildMap {
+        for (claim in claims) {
+            val fields = (claim.payload as? EventPayload.Opaque)?.rawEvent?.get("payload") as? JsonObject ?: continue
+            val uid = (fields["task_uid"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: continue
+            val raw = (fields["date"] as? JsonPrimitive)?.takeIf { it.isString }?.content ?: claim.occurredAtLocal.take(10)
+            val date = runCatching { LocalDate.parse(raw) }.getOrNull() ?: continue
+            if ((accepted[uid to date] ?: 0L) <= (claim.serverSeq ?: 0L)) put(claim.eventId, uid)
+        }
+    }
+}
+
 fun foldEvents(events: List<PlanEvent>): FoldResult {
     val completed = LinkedHashSet<String>()
+    val awaitingReview = outstandingReviews(events).values.toSet()
     val verificationSources = linkedMapOf<String, VerificationSource>()
     val diagnostics = mutableListOf<ReplayDiagnostic>()
     val started = LinkedHashSet<String>()
@@ -94,6 +119,7 @@ fun foldEvents(events: List<PlanEvent>): FoldResult {
         when (val p = e.payload) {
             is EventPayload.TaskStarted -> started.add(p.taskUid)
             is EventPayload.TaskCompleted -> {
+                if (e.serverSeq == null && p.taskUid in awaitingReview) continue
                 completed.add(p.taskUid)
                 // Last live completion wins, so a re-completion can flip verified
                 // either way (teacher accepts, then rejects and re-marks).

@@ -17,6 +17,7 @@ import MasoonDomain
 /// `occurredAtLocal` and the payload. Those are the ones this type must get
 /// right.
 public struct WatchPendingEvent: Codable, Equatable, Sendable {
+    public private(set) var corpusId: String?
 
     /// UUIDv7 minted on the wrist. The one envelope field that survives
     /// ingestion, and therefore the sole idempotency key: delivery is
@@ -77,6 +78,7 @@ public struct WatchPendingEvent: Codable, Equatable, Sendable {
         watchSeq: Int64,
         unverifiedContext: Bool = false
     ) {
+        self.corpusId = "quran"
         self.eventId = eventId
         self.planId = planId
         self.accountScope = accountScope

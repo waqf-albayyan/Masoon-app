@@ -2,10 +2,8 @@ package masoon.audio.catalog
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Thrown for a malformed `audio-catalog-v1` document (`contracts/json-schema/
@@ -92,12 +90,6 @@ data class AudioCatalogSource(
     }
 }
 
-/**
- * One reciter's catalog entry. [unitCounts] is REQUIRED when `kind == Corpus.POEM` and FORBIDDEN
- * when `kind == Corpus.QURAN` at the schema level (`if`/`then`/`else` in
- * `audio-catalog-v1.schema.json`) — this loader mirrors that as a thrown error, not a silent
- * default.
- */
 data class AudioReciterEntry(
     val id: String,
     val kind: Corpus,
@@ -139,12 +131,6 @@ data class AudioReciterEntry(
                         }
                         null
                     }
-                    Corpus.POEM -> {
-                        val arr =
-                            obj["unit_counts"]?.jsonArray?.takeIf { it.isNotEmpty() }
-                                ?: throw AudioCatalogException("reciter $id: kind=poem requires non-empty unit_counts")
-                        arr.map { it.jsonPrimitive.intOrThrow(id) }
-                    }
                 }
 
             return AudioReciterEntry(
@@ -157,10 +143,6 @@ data class AudioReciterEntry(
         }
     }
 }
-
-private fun JsonPrimitive.intOrThrow(reciterId: String): Int =
-    content.toIntOrNull()
-        ?: throw AudioCatalogException("reciter $reciterId: unit_counts contains a non-integer entry")
 
 /** The full catalog document. */
 data class AudioCatalog(

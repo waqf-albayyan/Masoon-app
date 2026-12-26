@@ -21,7 +21,7 @@ date|day_class|session|ordering|type|origin_rule_id|content|reps|spacing_min|lis
 ```
 
 - Use `YYYY-MM-DD` for a local date. A window is `{opens_on}..{closes_on}`.
-- Serialize a canonical range as `{surah}:{ayah_start}-{ayah_end}`. Join several ranges with `+` in task selection order. These slots are work and unit coordinates for a poem corpus.
+- Serialize a canonical range as `{surah}:{ayah_start}-{ayah_end}`. Join several ranges with `+` in task selection order.
 - Serialize evidence as `self`, `timer:{seconds}`, `counter:{count}`, `teacher`, `form:{version_id}`, or `composite({part}+{part})` with the same encoding applied recursively. A missing evidence requirement is empty.
 - Join flags with commas in ASCII order. Absent optional values produce empty fields. Field values must be free of pipe and newline characters.
 
@@ -31,7 +31,7 @@ Append one state checkpoint line after the tasks.
 #STATE|cursor={surah}:{ayah}|juz_done={count}|cycle_weeks={count}|debt_new={count}|status={plan_status}
 ```
 
-An exhausted cursor is `-`. The fixed `juz_done` field counts completed structural units such as juzʾ boundaries or works, according to the corpus. End the stream with exactly one LF.
+An exhausted cursor is `-`. The `juz_done` field counts completed juzʾ boundaries from the supplied index. End the stream with exactly one LF.
 
 ## 4. Fixture input
 
@@ -40,7 +40,7 @@ A fixture directory contains an `input.json` with `plan_id`, `curriculum_definit
 Supply exactly one of the following content references.
 
 - `quran_ref` is a relative path to a Qur’an reference index.
-- `corpus_ref` carries a `kind` and relative `path`. The `quran` kind is equivalent to `quran_ref`. The `poem` kind uses a [corpus reference document](../../contracts/json-schema/corpus-ref-v1.schema.json). Its declared kind must agree with the fixture.
+- `corpus_ref` carries a `kind` and relative `path`. Only `kind: "quran"` is valid. It is equivalent to `quran_ref`. If the index declares `corpus_kind`, that value must also be `quran`.
 
 ## 5. Verification
 

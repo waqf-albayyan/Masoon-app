@@ -16,7 +16,6 @@ import masoon.curriculum.PlanGenerationContext
 import masoon.curriculum.StreamSerializer
 import masoon.domain.ContentIndex
 import masoon.domain.LocalDate
-import masoon.domain.PoemIndex
 import masoon.domain.PolicyJson
 import masoon.domain.QuranIndex
 import java.nio.file.Files
@@ -42,37 +41,6 @@ fun main(args: Array<String>) {
     }
 }
 
-/**
- * ENGINE_PARITY §4.3: the corpus-KIND discriminator, drawn from the same closed vocabulary as
- * `corpus-ref-v1.schema.json`'s `corpus_kind` and `curriculum-v1.schema.json`'s `meta.corpora`
- * (D-198). The three are kept in lockstep, so widening one without the others is exactly the drift
- * this type is here to make visible.
- */
-private enum class CorpusKind(val token: String) {
-    QURAN("quran"),
-    POEM("poem"),
-    ;
-
-    companion object {
-        fun of(token: String): CorpusKind = entries.firstOrNull { it.token == token }
-            ?: throw CurriculumValidationException(
-                "fixture input: corpus_ref.kind \"$token\" is not a kind this engine implements " +
-                    "(known kinds: ${entries.joinToString(", ") { it.token }})"
-            )
-    }
-}
-
-private data class CorpusRef(val kind: CorpusKind, val path: String)
-
-/**
- * ENGINE_PARITY §4.3 — resolve the fixture's single content-index slot.
- *
- * Both spellings normalize to `{kind, path}` FIRST, so the mutual-exclusion rule lives in one place
- * and `quran_ref` is provably just the `quran` kind rather than a parallel code path that could
- * drift from it. A kind this runner cannot build an index for fails LOUDLY and by name: falling
- * back to [QuranIndex] would read a foreign corpus through Qurʾānic page-density weights and
- * produce a plausible-looking stream that is wrong in every µp — far worse than not running.
- */
 private fun loadContentIndex(fixtureDir: Path, input: JsonObject): ContentIndex {
     val quranRef = input["quran_ref"]
     val corpusRef = input["corpus_ref"]
@@ -82,33 +50,16 @@ private fun loadContentIndex(fixtureDir: Path, input: JsonObject): ContentIndex 
                 "(got ${if (quranRef != null) "both" else "neither"})"
         )
     }
-    val ref = if (quranRef != null) {
-        CorpusRef(CorpusKind.QURAN, quranRef.jsonPrimitive.content)
+    val path = if (quranRef != null) {
+        quranRef.jsonPrimitive.content
     } else {
-        val o = corpusRef!!.jsonObject
-        CorpusRef(
-            kind = CorpusKind.of(o.getValue("kind").jsonPrimitive.content),
-            path = o.getValue("path").jsonPrimitive.content,
-        )
+        val ref = corpusRef!!.jsonObject
+        if (ref.getValue("kind").jsonPrimitive.content != "quran") {
+            throw CurriculumValidationException("fixture input: Quran reference required")
+        }
+        ref.getValue("path").jsonPrimitive.content
     }
-    val text = Files.readString(fixtureDir.resolve(ref.path).normalize())
-    if (ref.kind == CorpusKind.QURAN) return QuranIndex.fromJson(text)
-
-    // Every non-Qurʾān kind reads a corpus-ref-v1 document, which carries its own `corpus_kind`.
-    // Disagreement is a hard error rather than a preference for either side: one of the two is
-    // wrong and the fixture must say which.
-    val doc = Json.parseToJsonElement(text).jsonObject
-    val declared = doc["corpus_kind"]?.jsonPrimitive?.content
-    if (declared != ref.kind.token) {
-        throw CurriculumValidationException(
-            "fixture input: corpus_ref.kind \"${ref.kind.token}\" disagrees with the document's " +
-                "own corpus_kind ${declared?.let { "\"$it\"" } ?: "(absent)"}"
-        )
-    }
-    return when (ref.kind) {
-        CorpusKind.POEM -> PoemIndex.fromJson(doc)
-        CorpusKind.QURAN -> error("unreachable: handled above")
-    }
+    return QuranIndex.fromJson(Files.readString(fixtureDir.resolve(path).normalize()))
 }
 
 /**

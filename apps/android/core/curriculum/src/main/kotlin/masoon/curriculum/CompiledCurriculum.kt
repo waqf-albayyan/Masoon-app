@@ -22,27 +22,16 @@ data class Meta(
     val titleAr: String?,
     val titleEn: String?,
     val nonNegotiables: List<String>,
-    /**
-     * Raw `meta.corpora` (curriculum-v1.schema.json) — which corpus KINDS ("quran", "poem") this
-     * curriculum can plan. Empty when the field is absent from the compiled document, which is
-     * itself meaningful under the schema's own "absence means Qur'an-only" rule (mirrors iOS's
-     * `CompiledCurriculum.corpora == nil` default) — callers apply that fallback themselves
-     * (`corpora.ifEmpty { listOf("quran") }`), matching `FeaturePlans/AddPlanModel.swift`'s own
-     * `?? ["quran"]` read-site pattern, rather than baking the substitute value in here where a
-     * caller that genuinely wants to know "was this field present at all" would lose that signal.
-     *
-     * Added narrowly for Batch 7 Wave C (`feature/plans`'s corpus-generic `NewPlanFromCurriculumFlow`
-     * / `CorpusCatalog`): every bundled `*.compiled.json` already carries this key (verified against
-     * `mauritanian.compiled.json`/`tikrar.compiled.json`, which declare `["quran", "poem"]`), but
-     * [masoon.curriculum.CurriculumLoader] silently dropped it — a real, narrow parsing gap, not a
-     * fold/generation-logic change. Purely additive: existing callers/tests constructing [Meta]
-     * without this parameter are unaffected.
-     */
     val corpora: List<String> = emptyList(),
 )
 
 /** B:CB-1 `LocalizedText` — an authored display label. Presentation-only; never serialized in the stream. */
-data class LocalizedText(val ar: String?, val en: String?)
+data class LocalizedText(val ar: String?, val en: String?) {
+    fun forUiLanguage(arabic: Boolean): String? {
+        val arabicText = ar?.takeIf { it.isNotBlank() }
+        return if (arabic) arabicText else en?.takeIf { it.isNotBlank() } ?: arabicText
+    }
+}
 
 data class UnitsSpec(val allowed: List<String>, val defaultPace: QuranAmount)
 
@@ -53,7 +42,7 @@ data class CalendarSpec(
     val exceptionClasses: List<String>,
 )
 
-data class SessionDef(val id: String, val defaultTime: String?)
+data class SessionDef(val id: String, val defaultTime: String?, val title: LocalizedText? = null)
 
 data class VariableDef(
     val type: String, // int | bool | amount | weekday_set | enum
@@ -266,6 +255,22 @@ data class CompiledCurriculum(
     val evidenceDefaults: Map<String, EvidenceDefaultSpec>,
     val forecast: ForecastSpec,
 ) {
+    val sessionTitles: Map<String, LocalizedText> =
+        sessions.mapNotNull { session -> session.title?.let { session.id to displayTitle(session.id, it) } }.toMap()
+
+    // The original Masoon Method has Arabic-only dayparts. Apply the
+    // translation to the presentation map, leaving authored sessions intact.
+    private fun displayTitle(id: String, title: LocalizedText): LocalizedText {
+        if (meta.slug != "masoon_method" || !title.en.isNullOrBlank()) return title
+        return when {
+            id == "morning" && title.ar == "الصباح" -> title.copy(en = "Morning")
+            id == "evening" && title.ar == "المساء" -> title.copy(en = "Evening")
+            else -> title
+        }
+    }
+
+    fun sessionTitle(id: String, arabic: Boolean): String? = sessionTitles[id]?.forUiLanguage(arabic)
+
     /** weekday -> day-class name (validated total). */
     val dayClassOfWeekday: Map<Weekday, String> = buildMap {
         for ((name, days) in calendar.dayClasses) for (d in days) put(d, name)

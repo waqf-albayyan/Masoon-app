@@ -24,12 +24,7 @@ public struct FixtureInput: Sendable {
         }
     }
 
-    /// ENGINE_PARITY §4.3 rule 3 — the corpus-KIND discriminator, drawn from
-    /// the same closed vocabulary as `corpus-ref-v1.schema.json`'s
-    /// `corpus_kind` and `curriculum-v1.schema.json`'s `meta.corpora`
-    /// (D-198). Kept in lockstep with those by hand; widening this set
-    /// without widening them is exactly the drift it exists to make visible.
-    public static let knownContentKinds: Set<String> = ["quran", "poem"]
+    public static let knownContentKinds: Set<String> = ["quran"]
 
     /// Resolves `quran_ref` / `corpus_ref` to one `(kind, path)` pair.
     /// §4.3 rule 1: exactly one of the two keys may be present — a fixture
@@ -54,34 +49,19 @@ public struct FixtureInput: Sendable {
                   let kind = obj["kind"]?.stringValue,
                   let path = obj["path"]?.stringValue
             else { throw FixtureError.malformed("corpus_ref must be an object with kind and path") }
+            guard knownContentKinds.contains(kind) else {
+                throw FixtureError.malformed("Quran reference required")
+            }
             return (kind, path)
         }
     }
 
-    /// §4.3 rules 3-5 — builds the `ContentIndex` conformer for `kind`,
-    /// rejecting a kind this runner does not implement by name (never
-    /// falling back to `QuranIndex` — the spec calls that a firing offense),
-    /// and cross-checking a non-Qurʾān document's own declared `corpus_kind`
-    /// against what the fixture asked for rather than trusting either side.
     private static func loadContentIndex(kind: String, bytes: [UInt8]) throws -> any ContentIndex {
-        switch kind {
-        case "quran":
-            return try QuranIndex(json: JSONParser.parse(bytes: bytes))
-        case "poem":
-            let doc = try JSONParser.parse(bytes: bytes)
-            guard let declared = doc.objectValue?["corpus_kind"]?.stringValue else {
-                throw FixtureError.malformed("corpus_ref document is missing corpus_kind")
-            }
-            guard declared == kind else {
-                throw FixtureError.malformed(
-                    "corpus_ref.kind \"\(kind)\" disagrees with the document's own corpus_kind \"\(declared)\"")
-            }
-            return try PoemIndex(json: doc)
-        default:
-            throw FixtureError.malformed(
-                "corpus_ref.kind \"\(kind)\" is not a kind this engine implements (known kinds: "
-                    + knownContentKinds.sorted().joined(separator: ", ") + ")")
+        let doc = try JSONParser.parse(bytes: bytes)
+        if let declared = doc.objectValue?["corpus_kind"], declared.stringValue != kind {
+            throw FixtureError.malformed("foreign reference")
         }
+        return try QuranIndex(json: doc)
     }
 
     /// Two-phase load: `referencedPaths(inputBytes:)` first, so the caller can

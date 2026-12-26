@@ -23,9 +23,17 @@ cmp "$output_dir/ts.stream" "$output_dir/swift.stream"
 cmp "$output_dir/ts.stream" "$output_dir/kotlin.stream"
 ```
 
+## Check the example and backup schemas
+
+Run the following from the repository root with Python 3.9+ and uv. The first run resolves the MIT-licensed test dependency from PyPI. The test checks accepted and rejected records, embedded curricula and all three example inputs.
+
+```sh
+uv run --no-project --with jsonschema==4.25.1 python -B tests/planner_parity/test_contracts.py
+```
+
 ## Check replay behavior
 
-Run the [parity gate](../tests/planner_parity/check.py) from the repository root on macOS with Python 3.9+, Deno 2, Swift 5.10+, JDK 21 and Gradle 9.5.1. The Python scripts use only the standard library. The first Gradle run needs access to its dependency repositories.
+Run the [parity gate](../tests/planner_parity/check.py) from the repository root on macOS with Python 3.9+, Deno 2, Swift 5.10+, JDK 21 and Gradle 9.5.1. The replay scripts use only the standard library. The separate contract check uses `jsonschema` for Draft 2020-12 validation, including embedded curriculum references. The first Gradle run needs access to its dependency repositories.
 
 ```sh
 python3 -B tests/planner_parity/test_check.py
@@ -39,7 +47,7 @@ The [event histories](../tests/planner_parity/events.json) refer to the first ta
 | Case | Expected behavior | Tasks | Final cursor and status |
 | --- | --- | ---: | --- |
 | original | All three days are projected from April 30. | 5 | exhausted, completed |
-| baseline | May 1 is still open. May 2 repeats lines 1–2. | 4 | 1:5 active |
+| baseline | May 1 is still open. May 2 repeats positions 1–2. | 4 | 1:5 active |
 | upgrade | Ignore a curriculum upgrade with an invalid effective date. | 4 | 1:5 active |
 | patch | Ignore an unknown policy setting. | 4 | 1:5 active |
 | opaque | A version 2 event with a familiar type earns no credit. | 4 | 1:5 active |
@@ -47,4 +55,4 @@ The [event histories](../tests/planner_parity/events.json) refer to the first ta
 | replaced | The last live completion is a self-check. Earlier verification no longer counts. | 4 | 1:5 active |
 | paused | The pause takes effect on May 3. Keep the first two evenings. | 2 | 1:3 paused |
 
-Review expected rows independently using the [stream and task ID rules](architecture/ENGINE_PARITY.md). A two-line portion weighs 0.2 pages, so the sample rates give five minutes for new work and two for review. Review covers the previous day's completed portion. May 1 incurs no debt while open. The completed checkpoint includes projected work and does not certify actual completion. Never regenerate expectations from a planner's output.
+Review expected rows independently using the [stream and task ID rules](architecture/ENGINE_PARITY.md). Two of the ten synthetic positions on the first page weigh 0.2 pages, so the sample rates give five minutes for new work and two for review. Review covers the previous day's completed portion. May 1 incurs no debt while open. The completed checkpoint includes projected work and does not certify actual completion. Never regenerate expectations from a planner's output.

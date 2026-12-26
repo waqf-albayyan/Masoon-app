@@ -171,8 +171,32 @@ public enum EventFold {
         return acked + unacked
     }
 
+    /// The original claim never earns credit. Only a later, separate canonical
+    /// completion for the same dated task can release its review hold.
+    public static func outstandingReviews(_ events: [PlanEvent]) -> [String: String] {
+        let claims = events.filter {
+            $0.schemaVersion == 1 && $0.type == PlanEventType.completionPending && $0.supersededBy == nil
+        }
+        guard !claims.isEmpty else { return [:] }
+        var accepted: [String: [String: Int64]] = [:]
+        for event in events where event.schemaVersion == 1 && event.supersededBy == nil
+            && event.type == PlanEventType.taskCompleted {
+            guard let seq = event.serverSeq, let uid = event.payload["task_uid"]?.stringValue,
+                  let date = event.payload["date"]?.stringValue ?? event.occurredOnLocalDate?.isoString else { continue }
+            accepted[uid, default: [:]][date] = max(accepted[uid]?[date] ?? 0, seq)
+        }
+        var open: [String: String] = [:]
+        for event in claims {
+            guard let uid = event.payload["task_uid"]?.stringValue,
+                  let date = event.payload["date"]?.stringValue ?? event.occurredOnLocalDate?.isoString else { continue }
+            if (accepted[uid]?[date] ?? 0) <= (event.serverSeq ?? 0) { open[event.eventId] = uid }
+        }
+        return open
+    }
+
     public static func fold(_ events: [PlanEvent]) -> FoldedEvents {
         var state = FoldedEvents()
+        let awaitingReview = Set(outstandingReviews(events).values)
         var openPauseFrom: LocalDate? = nil
 
         for event in foldOrder(events) {
@@ -201,6 +225,7 @@ public enum EventFold {
             switch event.type {
             case PlanEventType.taskCompleted:
                 guard let uid = event.payload["task_uid"]?.stringValue else { continue }
+                if event.serverSeq == nil && awaitingReview.contains(uid) { continue }
                 state.completions[uid] = FoldedEvents.TaskCompletion(
                     eventId: event.eventId, verificationSource: verificationSource(event.payload), date: taskDate)
 

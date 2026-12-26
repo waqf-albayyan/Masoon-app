@@ -1,14 +1,10 @@
 package masoon.audio.catalog
 
-/**
- * Which corpus a reciter's audio covers. `code` matches `audio-catalog-v1.schema.json`'s `Kind`
- * `$def` (`"quran"` | `"poem"`) exactly — the raw value round-trips through catalog JSON.
- */
+/** The player accepts Quran reciters only. */
 enum class Corpus(
     val code: String,
 ) {
     QURAN("quran"),
-    POEM("poem"),
     ;
 
     companion object {

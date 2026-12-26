@@ -158,7 +158,7 @@ export interface TriggerSpec {
 }
 
 export interface CompiledCurriculum {
-  meta: { slug: string; title: Record<string, string>; non_negotiables?: string[] };
+  meta: { slug: string; title: Record<string, string>; non_negotiables?: string[]; corpora?: string[] };
   units: { allowed: string[]; default_pace: QuranAmount };
   calendar: {
     week_start: Weekday;
@@ -197,9 +197,19 @@ const RESERVED_PACE = "pace";
 
 export function loadCurriculum(json: unknown): CompiledCurriculum {
   if (typeof json !== "object" || json === null) throw new EngineError("curriculum: not an object");
-  const cur = json as CompiledCurriculum;
+  let cur = json as CompiledCurriculum;
   for (const key of ["meta", "units", "calendar", "sessions", "variables", "selectors", "rules", "triggers", "forecast"]) {
     if (!(key in cur)) throw new EngineError(`curriculum: missing required key ${key}`);
+  }
+
+  // Preserve the original document when reading a legacy mixed definition.
+  const kinds = cur.meta.corpora;
+  if (kinds !== undefined) {
+    if (!Array.isArray(kinds) || !kinds.includes("quran") ||
+        kinds.some((kind) => kind !== "quran" && kind !== "poem")) {
+      throw new EngineError("unsupported curriculum corpus");
+    }
+    cur = { ...cur, meta: { ...cur.meta, corpora: ["quran"] } };
   }
 
   if (RESERVED_PACE in cur.variables) {

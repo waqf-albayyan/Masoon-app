@@ -16,6 +16,20 @@ class ReplayCompatibilityTest {
     ).jsonObject
 
     @Test
+    fun onlyLaterServerCompletionReleasesDatedReview() {
+        val payload = """{"task_uid":"t","date":"2026-07-12"}"""
+        val claim = PolicyJson.parseEvent(wire(2, "task.completion_pending", payload)).copy(serverSeq = 2L)
+        val local = PolicyJson.parseEvent(wire(3, "task.completed", payload))
+        val history = listOf(claim, local)
+        assertTrue(foldEvents(history).completed.isEmpty())
+        val prior = local.copy(eventId = "e1", serverSeq = 1L)
+        assertEquals(mapOf("e2" to "t"), outstandingReviews(history + prior))
+        val resolved = history + local.copy(eventId = "e4", serverSeq = 4L)
+        assertTrue(outstandingReviews(resolved).isEmpty())
+        assertTrue("t" in foldEvents(resolved).completed)
+    }
+
+    @Test
     fun listenerProvenanceAndReplacement() {
         val evidence = TasmeeAttestation("Listener", "06:40", 0, 0).evidenceJson().jsonObject
         fun completed(e: JsonObject) = PolicyJson.parseEvent(wire(1, "task.completed", """{"task_uid":"t","evidence":$e}"""))

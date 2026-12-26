@@ -102,15 +102,39 @@ final class WatchStoreTests: XCTestCase {
         XCTAssertEqual(remaining.map(\.eventId), ["e2"])
     }
 
-    func testCapacityEvictsOldestFirst() async throws {
+    func testCapacityRejectsNewRecordWithoutLosingUnacknowledgedEvents() async throws {
         let queue = WatchQueueStore(fileURL: queueURL, capacity: 3)
-        for i in 1...5 {
+        for i in 1...3 {
             _ = try await queue.append { seq in
                 self.record(id: "e\(i)", taskUid: "task-\(i)", seq: seq)
             }
         }
-        let pending = await queue.pending()
-        XCTAssertEqual(pending.map(\.eventId), ["e3", "e4", "e5"])
+        do {
+            _ = try await queue.append { seq in self.record(id: "e4", taskUid: "task-4", seq: seq) }
+            XCTFail("full queue must surface an actionable error before accepting another completion")
+        } catch {}
+        let reopened = WatchQueueStore(fileURL: queueURL, capacity: 3)
+        let pending = await reopened.pending()
+        XCTAssertEqual(pending.map(\.eventId), ["e1", "e2", "e3"])
+        try await reopened.acknowledge(eventIds: ["e2"])
+        _ = try await reopened.append { seq in self.record(id: "e4", taskUid: "task-4", seq: seq) }
+        let recovered = await reopened.pending()
+        XCTAssertEqual(recovered.map(\.eventId), ["e1", "e3", "e4"])
+        XCTAssertEqual(recovered.map(\.watchSeq), [0, 2, 3], "a rejected append must not consume a durable ordinal")
+    }
+
+    func testDefaultCapacityAlsoPreservesAllFiveHundredPendingEvents() async throws {
+        let queue = WatchQueueStore(fileURL: queueURL)
+        for i in 0..<WatchQueueStore.defaultCapacity {
+            _ = try await queue.append { seq in self.record(id: "e\(i)", taskUid: "t\(i)", seq: seq) }
+        }
+        do {
+            _ = try await queue.append { seq in self.record(id: "overflow", taskUid: "overflow", seq: seq) }
+            XCTFail("default capacity must reject overflow without silently evicting history")
+        } catch {}
+        let reopened = WatchQueueStore(fileURL: queueURL)
+        let pending = await reopened.pending()
+        XCTAssertEqual(pending.map(\.eventId), (0..<WatchQueueStore.defaultCapacity).map { "e\($0)" })
     }
 
     func testPendingCompletionDrivesTheOverlay() async throws {
@@ -126,19 +150,25 @@ final class WatchStoreTests: XCTestCase {
         XCTAssertFalse(hit)
     }
 
-    /// A truncated file (killed mid-write on a filesystem without the atomic
-    /// rename, or corrupted) must not crash the wrist or wedge it into a state
-    /// where it can never queue again.
-    func testTruncatedQueueFileDegradesToEmpty() async throws {
-        try Data("[{\"eventId\":\"e1\",\"pla".utf8).write(to: queueURL)
+    func testCorruptQueueCannotBeOverwrittenByANewCompletion() async throws {
+        let corrupt = Data("[{\"eventId\":\"e1\",\"pla".utf8)
+        try corrupt.write(to: queueURL)
         let queue = WatchQueueStore(fileURL: queueURL)
-        let pending = await queue.pending()
-        XCTAssertEqual(pending.count, 0)
-
-        // And it still works afterwards.
-        _ = try await queue.append { seq in self.record(id: "e-new", seq: seq) }
-        let after = await queue.pending()
-        XCTAssertEqual(after.map(\.eventId), ["e-new"])
+        // Reading may expose no decodable records, but must not turn the
+        // unreadable history into permission to replace it silently.
+        _ = await queue.pending()
+        do {
+            _ = try await queue.append { seq in self.record(id: "e-new", seq: seq) }
+            XCTFail("corrupt history must surface recovery-required before accepting a new action")
+        } catch {}
+        XCTAssertEqual(try Data(contentsOf: queueURL), corrupt,
+                       "unacknowledged original bytes must remain available for recovery")
+        let reopened = WatchQueueStore(fileURL: queueURL)
+        do {
+            _ = try await reopened.append { seq in self.record(id: "e-relaunch", seq: seq) }
+            XCTFail("relaunch must not bypass corruption protection")
+        } catch {}
+        XCTAssertEqual(try Data(contentsOf: queueURL), corrupt)
     }
 
     func testWipeClearsEverything() async throws {
@@ -154,6 +184,18 @@ final class WatchStoreTests: XCTestCase {
     }
 
     // MARK: - Snapshot store
+
+    func testLegacySnapshotRemainsReadableWithoutBecomingCurrent() async throws {
+        let raw = Data(#"{"planId":"old"}"#.utf8)
+        try raw.write(to: snapshotURL)
+        let store = WatchSnapshotStore(fileURL: snapshotURL)
+        let old = try JSONDecoder().decode(WatchDaySnapshot.self, from: raw)
+        let accepted = try await store.store(old)
+        let current = await store.current()
+        XCTAssertFalse(accepted)
+        XCTAssertNil(current)
+        XCTAssertEqual(try Data(contentsOf: snapshotURL), raw)
+    }
 
     func testSnapshotRoundTrips() async throws {
         let store = WatchSnapshotStore(fileURL: snapshotURL)

@@ -34,7 +34,7 @@
     {
       "type": "task.completed",
       "payload": {
-        "task_uid": "4ccca84c-83b6-5413-92c2-ee5a8ed4ef04",
+        "task_uid": "8c5f4a8d-6a6f-501a-af5e-0576aed77ef9",
         "date": "2028-05-01"
       },
       "event_id": "00000000-0000-7000-8000-000000000001",
@@ -48,7 +48,7 @@
     {
       "type": "task.completed",
       "payload": {
-        "task_uid": "4ccca84c-83b6-5413-92c2-ee5a8ed4ef04",
+        "task_uid": "8c5f4a8d-6a6f-501a-af5e-0576aed77ef9",
         "date": "2028-05-01",
         "evidence": {
           "kind": "named_listener_attestation",
@@ -70,7 +70,7 @@
     {
       "type": "task.completed",
       "payload": {
-        "task_uid": "4ccca84c-83b6-5413-92c2-ee5a8ed4ef04",
+        "task_uid": "8c5f4a8d-6a6f-501a-af5e-0576aed77ef9",
         "date": "2028-05-01",
         "verified": true
       },
@@ -83,7 +83,7 @@
     {
       "type": "task.completed",
       "payload": {
-        "task_uid": "4ccca84c-83b6-5413-92c2-ee5a8ed4ef04",
+        "task_uid": "8c5f4a8d-6a6f-501a-af5e-0576aed77ef9",
         "date": "2028-05-01",
         "evidence": {
           "kind": "self_check"
